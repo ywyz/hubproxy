@@ -27,13 +27,24 @@ winget upgrade --all --source hubproxy
 
 每次同步覆盖微软社区清单仓库在一个提交中的全部包和历史版本。索引保存安装器信息，WinGet 在下载或安装时才请求对应架构的文件。Microsoft Store 由独立的 `msstore` 源提供。[微软社区清单](https://github.com/microsoft/winget-pkgs) · [WinGet 源命令](https://learn.microsoft.com/zh-cn/windows/package-manager/winget/source)
 
-运行 `winget show` 查看所选安装器的 URL 和 SHA256。已放行的 GitHub Release 文件可得到形如 `https://github.ywyz.tech/https://github.com/jqlang/jq/releases/download/jq-1.8.2/jq-windows-amd64.exe` 的地址。第三方 HTTPS 文件按本实例的直链白名单逐条判断。同一个包的不同安装器也可能走不同路径。未获放行的地址和可能触发正文改写的脚本保留官方 URL，客户端直接连接上游。安装器启动后自行下载的组件使用安装器自己的网络设置。
+运行 `winget show` 查看所选安装器的 URL 和 SHA256。GitHub Release、GitHub Raw 和 Hugging Face 的内置下载路径使用仓库访问规则。例如，获准的 jq 安装器会得到形如 `https://github.ywyz.tech/https://github.com/jqlang/jq/releases/download/jq-1.8.2/jq-windows-amd64.exe` 的地址。未匹配内置路径的第三方 HTTPS 文件使用独立的直链白名单和黑名单。获准的地址按原始 URL 原样代理，保留转义和签名参数；同一个包的不同安装器也可能走不同路径。未获放行的地址和可能触发正文改写的脚本保留官方 URL，客户端直接连接上游。安装器启动后自行下载的组件使用安装器自己的网络设置。
 
-代理下载沿用实例的匿名大小门槛、重定向规则和 IP 限流。遇到 HTTP 401 或 429 时，查看 HubProxy 请求日志确认是哪项限制生效。WinGet 按清单中的官方哈希验证下载文件。遇到哈希错误，保留 `winget show` 给出的 URL 和 SHA256，并计算下载文件的实际值以供排查。
+代理下载沿用实例的匿名大小门槛、重定向规则和 IP 限流。遇到 HTTP 401 或 429 时，查看 HubProxy 请求日志确认是哪项限制生效。WinGet 按清单中的官方哈希验证下载文件。下面的示例把 jq 1.8.2 的 x64 安装器下载到本次新建的随机目录，检查 `winget` 的退出码和目录中恰好一个 `.exe`，再从该文件计算 SHA256 并与官方值比较，不会混入之前的下载。
 
 ```powershell
-Get-FileHash -Algorithm SHA256 -LiteralPath 'C:\Downloads\jq-windows-amd64.exe'
+$dir = Join-Path $env:TEMP ('jq-1.8.2-' + [guid]::NewGuid().ToString('N'))
+New-Item -ItemType Directory -Path $dir | Out-Null
+winget download --id jqlang.jq -e --version 1.8.2 --architecture x64 --source hubproxy --download-directory "$dir" --accept-source-agreements
+if ($LASTEXITCODE -ne 0) { throw "winget download failed with exit code $LASTEXITCODE" }
+$files = @(Get-ChildItem -LiteralPath $dir -Recurse -File -Filter '*.exe')
+if ($files.Count -ne 1) { throw "Expected exactly one installer in $dir, found $($files.Count)" }
+$expected = 'A6FC67FEDAF9128A3309A1E2EBB8B986AECCF70122EE46D2CB4849E423F0C627'
+$actual = (Get-FileHash -Algorithm SHA256 -LiteralPath $files[0].FullName).Hash
+if ($actual -ne $expected) { throw "SHA256 mismatch for $($files[0].FullName): $actual" }
+"Verified $($files[0].FullName)"
 ```
+
+该哈希只适用于 jq 1.8.2 的 Windows x64 安装器，其他版本或架构请以 `winget show` 显示的值为准。HubProxy `v2026.12.4-winget.1` 的公网验收记录见 [WinGet 验收运行](https://github.com/ywyz/hubproxy/actions/runs/47360889112)。
 
 ## 检查目录状态
 
@@ -43,4 +54,4 @@ Invoke-RestMethod https://github.ywyz.tech/winget/status | Format-List
 
 首次导入期间，`syncing` 和 `importedVersions` 显示进度，搜索和清单查询返回 HTTP 503。等到 `commit` 出现且 `packages`、`versions` 大于零，即可使用。后台会按配置周期检查上游。后续构建、解析或下载失败时，客户端继续使用上一份完整快照。
 
-用 `lastSuccess` 查看最近一次同步成功的时间，`lastError` 查看最近错误。网络或限流问题恢复后，服务自动重试。排查时先核对当前提交、磁盘可用空间、目录写入权限及容器到 `api.github.com`、`codeload.github.com` 的连接。服务重建后依靠挂载目录恢复快照。[Docker 部署](../../deployment/docker/) · [配置参考](../../configuration/reference/)
+用 `lastSuccess` 查看最近一次成功操作的时间，`lastError` 查看最近错误。成功操作包括上游提交没有变化、未生成新快照的检查，也包括离线执行 `winget-import` 导入快照；因此 `lastSuccess` 更新不证明服务已经联网。成功后 `lastError` 清空。网络或限流问题恢复后，服务自动重试。排查时先核对当前提交、磁盘可用空间、目录写入权限及容器到 `api.github.com`、`codeload.github.com` 的连接。服务重建后依靠挂载目录恢复快照。[Docker 部署](../../deployment/docker/) · [配置参考](../../configuration/reference/)

@@ -25,9 +25,11 @@ Enable the read-only WinGet community source on a public HTTPS origin. [Register
 
 | Key | Default | Description |
 | --- | --- | --- |
-| `publicBase` | Empty (disabled) | Public HTTPS origin, e.g. `https://github.ywyz.tech`, with a host and optional port. |
+| `publicBase` | Empty (disabled) | Public HTTPS origin, e.g. `https://proxy.example.com`, with a host and optional port. |
 | `dataDir` | `data/winget` | Writable directory for validated snapshots and sync state. |
 | `syncInterval` | `24h` | Time after a successful sync until the next upstream check. Use a positive Go duration such as `12h`. |
+
+On a self-hosted instance, set `publicBase` to your own HTTPS origin, e.g. `https://proxy.example.com`. Keep `dataDir` aligned with the container target of the volume mount: the container working directory is `/app`, and both the root Compose file and the release template mount the host directory at `/app/data/winget`, where the default `data/winget` resolves. Changing the path means changing the volume mount too; give each directory a single writer. See [Docker deployment](../../deployment/docker/).
 
 ## [rateLimit]
 
@@ -61,7 +63,7 @@ Pulling one Docker image triggers multiple layer requests — each HTTP request 
 | `blackList` | Blocked repos/images (does not apply to direct links) |
 | `directLinkWhiteList` | Allowed HTTPS direct links and package repository paths. The bundled configuration includes [selected official Linux package repositories](../../guides/package-mirrors/). A missing or empty list denies all. |
 | `directLinkBlackList` | Blocked arbitrary HTTPS direct links |
-| `proxy` | Upstream SOCKS5 proxy, e.g. `socks5://127.0.0.1:1080` or `socks5://user:pass@host:1080` |
+| `proxy` | Outbound proxy for file downloads, supporting HTTP, HTTPS and SOCKS5, e.g. `socks5://127.0.0.1:1080` or `http://user:pass@host:8080`; `NO_PROXY` sends matching hosts direct |
 
 Repository/image rules and direct-link rules use independent namespaces. Repository rules support wildcards such as `owner/*` and `*/repo-name`; direct-link rules match `{host}/{path-and-query}`, for example `downloads.example.com/releases/*`. Only `directLinkWhiteList = ["*/*"]` permits every host and path; do not use it on a public instance unless you intentionally operate an open download proxy.
 

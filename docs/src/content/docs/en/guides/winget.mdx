@@ -27,13 +27,24 @@ winget upgrade --all --source hubproxy
 
 Each snapshot covers every package and version present at a commit in the Microsoft community repository. WinGet requests the appropriate installer for the PC when the user downloads or installs the package. Microsoft Store packages use the separate `msstore` source. [Microsoft community manifests](https://github.com/microsoft/winget-pkgs) · [WinGet source commands](https://learn.microsoft.com/en-us/windows/package-manager/winget/source)
 
-Run `winget show` to check the selected installer URL and SHA256. For example, an allowed GitHub release can use `https://github.ywyz.tech/https://github.com/jqlang/jq/releases/download/jq-1.8.2/jq-windows-amd64.exe`. The instance checks third-party HTTPS files against its direct-link allowlist. Installers for different architectures in the same package can use different routes. WinGet uses the original URL for unlisted locations and scripts eligible for content rewriting. Downloads started by the installer itself follow that installer's own network settings.
+Run `winget show` to check the selected installer URL and SHA256. Built-in GitHub Release, GitHub Raw and Hugging Face download paths follow the instance's repository access rules. An allowed jq release can use `https://github.ywyz.tech/https://github.com/jqlang/jq/releases/download/jq-1.8.2/jq-windows-amd64.exe`. Third-party HTTPS files outside those built-in patterns use the separate direct-link allowlist and blocklist. Allowed URLs are proxied verbatim, including escapes and signed parameters. Installers for different architectures in the same package can use different routes. WinGet keeps the original URL for locations with no matching rule and for scripts eligible for content rewriting. Downloads started by the installer itself follow that installer's own network settings.
 
-Proxy downloads use the instance's anonymous size limit, redirect policy and IP rate limit. For HTTP 401 or 429, check the HubProxy request logs for the limit that applied. WinGet validates downloaded files against the upstream manifest hash. To investigate a hash mismatch, record the URL and SHA256 reported by `winget show` and calculate the hash of the downloaded file.
+Proxy downloads use the instance's anonymous size limit, redirect policy and IP rate limit. For HTTP 401 or 429, check the HubProxy request logs for the limit that applied. WinGet validates downloaded files against the upstream manifest hash. The following example downloads the jq 1.8.2 x64 installer into a new randomly named directory, checks the `winget` exit code and that the directory contains exactly one `.exe`, then compares that file's SHA256 with the official value without picking up an earlier download.
 
 ```powershell
-Get-FileHash -Algorithm SHA256 -LiteralPath 'C:\Downloads\jq-windows-amd64.exe'
+$dir = Join-Path $env:TEMP ('jq-1.8.2-' + [guid]::NewGuid().ToString('N'))
+New-Item -ItemType Directory -Path $dir | Out-Null
+winget download --id jqlang.jq -e --version 1.8.2 --architecture x64 --source hubproxy --download-directory "$dir" --accept-source-agreements
+if ($LASTEXITCODE -ne 0) { throw "winget download failed with exit code $LASTEXITCODE" }
+$files = @(Get-ChildItem -LiteralPath $dir -Recurse -File -Filter '*.exe')
+if ($files.Count -ne 1) { throw "Expected exactly one installer in $dir, found $($files.Count)" }
+$expected = 'A6FC67FEDAF9128A3309A1E2EBB8B986AECCF70122EE46D2CB4849E423F0C627'
+$actual = (Get-FileHash -Algorithm SHA256 -LiteralPath $files[0].FullName).Hash
+if ($actual -ne $expected) { throw "SHA256 mismatch for $($files[0].FullName): $actual" }
+"Verified $($files[0].FullName)"
 ```
+
+This hash applies only to the jq 1.8.2 Windows x64 installer; use the value from `winget show` for another version or architecture. See the [public WinGet acceptance run for HubProxy `v2026.12.4-winget.1`](https://github.com/ywyz/hubproxy/actions/runs/47360889112).
 
 ## Check the active snapshot
 
@@ -43,4 +54,4 @@ Invoke-RestMethod https://github.ywyz.tech/winget/status | Format-List
 
 During the first import, `syncing` and `importedVersions` show progress. Search and manifest retrieval return HTTP 503 until a validated snapshot is ready. Look for a nonempty `commit` and positive `packages` and `versions` counts. Subsequent syncs check upstream on the configured interval. A failed fetch, build or parse leaves the previous complete snapshot available.
 
-Check `lastSuccess` and `lastError` for the time of the last successful sync and the last failure. The service retries automatically. Check available disk space, directory permissions and connectivity from the container to `api.github.com` and `codeload.github.com`. The persisted directory lets a replacement container open the previous snapshot. [Docker deployment](../../deployment/docker/) · [Configuration reference](../../configuration/reference/)
+`lastSuccess` records the time of the last successful operation; `lastError` records the latest failure. Successful operations include an upstream check that finds no new commit and creates no snapshot, as well as an offline `winget-import` that imports a snapshot, so a newer `lastSuccess` does not prove network connectivity. A success clears `lastError`. The service retries automatically. Check available disk space, directory permissions and connectivity from the container to `api.github.com` and `codeload.github.com`. The persisted directory lets a replacement container open the previous snapshot. [Docker deployment](../../deployment/docker/) · [Configuration reference](../../configuration/reference/)

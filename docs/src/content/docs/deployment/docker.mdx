@@ -19,9 +19,11 @@ docker build -t hubproxy:local .
 docker run -d --name hubproxy -p 127.0.0.1:5000:5000 --restart unless-stopped hubproxy:local
 ```
 
-## 构建并传输发布镜像
+## 从源码构建并传输发布镜像
 
-以下 Bash 命令适用于接收预构建镜像的部署主机。在构建机上从已审阅、已合并的 `main` 开始，使用 Node.js 24、Go 1.26 和 Docker Buildx。示例为 `linux/amd64` 构建镜像。其他架构请同时调整构建平台、归档名和主机上的架构检查。将示例 SSH 目标换成可以管理 Docker 并写入部署目录的账号。
+发布镜像有两种来源：本节在构建机上构建并传输本地归档；下一节从 GHCR 拉取已验收的发布。两种来源最终都写入同一个 `release.env`，并使用同一套单服务上线流程。
+
+以下命令在构建机上执行，产物传输到接收预构建镜像的部署主机。从已审阅、已合并的 `main` 开始，使用 Node.js 24、Go 1.26 和 Docker Buildx。示例为 `linux/amd64` 构建镜像。其他架构请同时调整构建平台、归档名和主机上的架构检查。将示例 SSH 目标换成可以管理 Docker 并写入部署目录的账号。
 
 ```bash
 set -euo pipefail
@@ -51,24 +53,51 @@ scp deploy/compose.yaml "$target:/opt/hubproxy/compose.yaml.candidate"
 printf 'version=%s\n' "$version"
 ```
 
-最后一行输出的版本号同时用于镜像标签和 `/ready` 响应。保留本次和上次成功发布的镜像、归档与校验文件，以便回滚。
+最后一行输出的版本号同时用于镜像标签和 `/ready` 响应。保留本次和上次成功发布的镜像、归档与校验文件，以便回滚。若部署主机只从 GHCR 拉取，跳过本节；它不需要归档或 `compose.yaml.candidate`，按下一节在主机上取得对应发布版的模板。
 
-### 从 GHCR 部署已验收的提交
+### 从 GHCR 拉取已验收的发布
 
-在已验收提交对应的分支或标签上手动运行 `docker-ghcr.yml`，输入新的版本号。工作流为 `linux/amd64` 和 `linux/arm64` 发布镜像，普通推送不会触发它。下面的交互命令读取实际版本和工作流输出的多架构摘要。先确认平台和本机镜像的 revision，再把 `image` 的值写入 `release.env` 的 `HUBPROXY_IMAGE`。
+在已验收提交对应的分支或标签上手动运行 `docker-ghcr.yml`，输入版本号。工作流只支持手动触发，普通推送不会发布镜像。输入中的 `v` 前缀会被去掉：输入 `v2026.12.4-winget.1` 得到标签 `2026.12.4-winget.1`。工作流发布 `linux/amd64` 和 `linux/arm64` 镜像，并同时更新 `latest`。
+
+下面以已验收的 WinGet 发布作为固定示例：标签 `2026.12.4-winget.1`，多架构 index 摘要 `sha256:3b47d75025c3d1f49f6bfb8b0f375e6aa2967606d48c2d1e66c92c867f901cb8`，对应 revision `a485c7e264106ef3eff8d781f87f23ac6922cbc7`。[Linux 全量目录对账](https://github.com/ywyz/hubproxy/actions/runs/47358510103)、[Windows 公网验收](https://github.com/ywyz/hubproxy/actions/runs/47360889112)和[镜像构建](https://github.com/ywyz/hubproxy/actions/runs/47360166683)保留了本次证据。部署其他发布时，同时替换 `tag`、`digest` 和期望的 revision。
 
 ```bash
-read -r -p 'GHCR version tag: ' tag
-read -r -p 'GHCR manifest list digest (sha256:...): ' digest
+set -euo pipefail
+tag=2026.12.4-winget.1
+digest=sha256:3b47d75025c3d1f49f6bfb8b0f375e6aa2967606d48c2d1e66c92c867f901cb8
 image="ghcr.io/ywyz/hubproxy:$tag@$digest"
 docker buildx imagetools inspect "$image"
 docker pull "$image"
-docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$image"
+test "$(docker image inspect --format '{{.Os}}/{{.Architecture}}' "$image")" = linux/amd64
+test "$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$image")" = a485c7e264106ef3eff8d781f87f23ac6922cbc7
 ```
+
+镜像引用包含 digest，避免标签移动。`pull_policy: never` 要求 `up` 前镜像已在本机；GHCR 来源到这里已经准备好，不需要 `docker image load` 或 `git-...` 归档。其他架构请把平台检查改为 `linux/arm64`。后面的上线流程直接把这段的 `image` 写入 `release.env`。
 
 ## 首次准备部署主机
 
-在主机上运行以下命令。仓库中的 `deploy/compose.yaml` 是发布用模板，使用本地已加载的镜像，并为容器配置健康检查和日志轮转。它将服务发布到 `127.0.0.1:15001`。如果已有部署，先备份 Compose 文件和挂载的配置，对照 `compose.yaml.candidate` 合并变更，保留项目名、服务名、挂载和运行环境。首次迁移时，把当前镜像的完整引用写为 `release.env` 的 `HUBPROXY_IMAGE`，并记下当前 `/ready` 返回的版本。若使用 `latest` 等可变标签，先为运行中的镜像 ID 打上专用回滚标签，再记录这个标签。
+在主机上运行以下命令。仓库中的 `deploy/compose.yaml` 是生产发布模板：只发布到 `127.0.0.1:15001`，将宿主机 `./winget` 挂载到 `/app/data/winget`，使用 `pull_policy: never`，并配置健康检查和日志轮转。仓库根的 `docker-compose.yml` 是开发配置，从源码构建、发布 `5000` 端口并使用 `./data/winget`，不要混用。
+
+以下命令以部署目录 `/opt/hubproxy`、项目名 `hubproxy` 和服务名 `hubproxy` 为例。已有生产项目请在其原目录执行，保留原项目名、服务名、`env_file`、挂载和端口；若服务名不同，替换命令中的 `hubproxy`。修改前先备份现有 Compose 文件和挂载配置。首次迁移时，把当前镜像的完整引用写为 `release.env` 的 `HUBPROXY_IMAGE`，并记下当前 `/ready` 返回的版本，回滚时把它作为 `PREVIOUS_VERSION` 显式传入。若使用 `latest` 等可变标签，先为运行中的镜像 ID 打上专用回滚标签，再记录这个标签。
+
+本地归档来源会由构建机传来 `compose.yaml.candidate`。只从 GHCR 部署的主机没有这个文件，可从固定 revision 取得同一发布版的模板；先写成 candidate 并检查，不要覆盖现有 Compose 文件：
+
+```bash
+set -euo pipefail
+mkdir -p /opt/hubproxy
+cd /opt/hubproxy
+umask 077
+if [ ! -f compose.yaml.candidate ]; then
+  curl --fail --silent --show-error --location --proto '=https' \
+    https://raw.githubusercontent.com/ywyz/hubproxy/a485c7e264106ef3eff8d781f87f23ac6922cbc7/deploy/compose.yaml \
+    -o compose.yaml.candidate
+fi
+grep -F 'pull_policy: never' compose.yaml.candidate
+grep -F '127.0.0.1:15001:5000' compose.yaml.candidate
+grep -F './winget:/app/data/winget' compose.yaml.candidate
+```
+
+若 candidate 已存在但来自其他发布，先备份并人工核对后再替换。安装和初始化 runtime 文件：
 
 ```bash
 cd /opt/hubproxy
@@ -80,37 +109,72 @@ touch runtime.env
 chmod 600 runtime.env
 ```
 
+已有 Compose 文件时不要执行覆盖；对照 candidate 只合并必要项，保留现有文件名、项目名、服务名、环境文件和自定义挂载。
+
 把大文件下载账号的 `HUBPROXY_DOWNLOAD_USERNAME` 和 `HUBPROXY_DOWNLOAD_PASSWORD` 放在 `runtime.env` 中。无需登录时文件可为空。如果已有专用凭据文件，可以将 Compose 的 `env_file` 指向原文件。如果使用自定义配置，请启用模板中挂载到 `/app/config.toml` 的只读卷，并保留主机配置文件。`release.env` 只保存镜像引用。更新镜像时沿用这些运行配置。
 
 让宿主机上的 Caddy 或 Nginx 将公网 HTTPS 域名转发到 `127.0.0.1:15001`，并按反向代理指南设置客户端 IP 请求头。[反向代理配置](/deployment/reverse-proxy/)
 
 ## 上线并验证
 
-在主机上，把示例 `version` 替换为构建机输出的版本号。先校验归档和镜像信息。切换镜像时，命令会备份上一个不同的 `release.env`，重复部署同一版本会保留该备份。
+两种来源共用后面的 `release.env` 切换和单服务上线流程。先按来源准备并校验本机镜像；模板的 `pull_policy: never` 不会在 `up` 时拉取镜像。
+
+### 本地归档
+
+在主机上，把示例 `version` 替换为构建机输出的版本号。先校验归档和镜像信息。
 
 ```bash
 set -euo pipefail
 cd /opt/hubproxy
 version=git-0123456789ab
-unset HUBPROXY_IMAGE
 archive=hubproxy-$version-linux-amd64.tar.gz
 sha256sum --check "$archive.sha256"
 docker image load -i "$archive"
 test "$(docker image inspect -f '{{.Os}}/{{.Architecture}}' "hubproxy:$version")" = linux/amd64
 revision=$(docker image inspect -f '{{index .Config.Labels "org.opencontainers.image.revision"}}' "hubproxy:$version")
 test "git-${revision:0:12}" = "$version"
+image="hubproxy:$version"
+```
 
-printf 'HUBPROXY_IMAGE=hubproxy:%s\n' "$version" > release.next.env
+### GHCR 发布
+
+GHCR 来源没有归档。沿用上一节拉取的 digest 引用，并在写入 `release.env` 前再次用可失败的 `test` 核对架构和 revision。
+
+```bash
+set -euo pipefail
+cd /opt/hubproxy
+tag=2026.12.4-winget.1
+digest=sha256:3b47d75025c3d1f49f6bfb8b0f375e6aa2967606d48c2d1e66c92c867f901cb8
+image="ghcr.io/ywyz/hubproxy:$tag@$digest"
+version=$tag
+docker image inspect "$image" >/dev/null
+test "$(docker image inspect -f '{{.Os}}/{{.Architecture}}' "$image")" = linux/amd64
+test "$(docker image inspect -f '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$image")" = a485c7e264106ef3eff8d781f87f23ac6922cbc7
+```
+
+### 共用 release.env 与单服务上线
+
+两种来源都只把完整的镜像引用写入 `release.env`。切换前用 Compose 解析出的镜像引用与当前 `release.env` 比较，仅在引用确实不同时才把当前文件备份为 `release.previous.env`；重复部署同一引用会保留该备份，注释或引号差异不会造成误判。在同一个 shell 中接续执行：
+
+```bash
+set -euo pipefail
+cd /opt/hubproxy
+unset HUBPROXY_IMAGE
+previous_image=
+if [ -f release.env ]; then
+  previous_image=$(docker compose --env-file release.env config --images hubproxy)
+fi
+printf 'HUBPROXY_IMAGE=%s\n' "$image" > release.next.env
 docker compose --env-file release.next.env config --quiet
-test "$(docker compose --env-file release.next.env config --images hubproxy)" = "hubproxy:$version"
-if [ -f release.env ] && ! cmp -s release.env release.next.env; then
+test "$(docker compose --env-file release.next.env config --images hubproxy)" = "$image"
+if [ -n "$previous_image" ] && [ "$previous_image" != "$image" ]; then
   cp -p release.env release.previous.env
 fi
 mv release.next.env release.env
-docker compose --env-file release.env up -d --wait --wait-timeout 90 hubproxy
+docker compose --env-file release.env up -d --wait --wait-timeout 90 --no-deps hubproxy
 ```
 
-将 `public` 换成服务的公网域名。在主机上用 `curl` 和 `jq` 核对回环地址、公网地址的就绪状态和版本，再通过公网代理读取 Ubuntu 的签名索引头。如果部署使用自定义白名单，请换成已放行的仓库文件并检查其内容。
+将 `public` 换成自己实例的公网 HTTPS origin。在主机上用 `curl` 和 `jq` 核对回环地址、公网地址的就绪状态和版本，再通过公网代理读取 Ubuntu 的签名索引头。如果部署使用自定义白名单，请换成已放行的仓库文件并检查其内容。
 
 ```bash
 public=https://proxy.example.com
@@ -124,44 +188,80 @@ curl -fsS --max-time 60 "$public/mirrors/archive.ubuntu.com/ubuntu/dists/noble/I
 
 ## 启用 WinGet 目录
 
-将以下一行加入现有 `runtime.env`。生产 Compose 模板将宿主机的 `./winget` 挂载到容器内的 `/app/data/winget`。自行部署时请替换为已配置 TLS 的实际域名。根目录的开发 Compose 使用 `./data/winget`，可在运行 Compose 的环境中设置同名变量。
+在现有 `runtime.env` 中设置本实例对外提供 WinGet 源的 HTTPS origin。下面的域名只是占位，必须换成自己证书覆盖的域名：
 
 ```dotenv
-HUBPROXY_WINGET_PUBLIC_BASE=https://github.ywyz.tech
+HUBPROXY_WINGET_PUBLIC_BASE=https://proxy.example.com
 ```
 
-目录须可写，磁盘需容纳当前快照和构建中的新快照。服务首次启动后在后台批量读取固定上游提交的归档。后续检测到上游有新提交时，校验新快照再切换。使用下列命令分别检查服务、源发现和实际生效的目录。
-
-```bash
-curl -fsS https://github.ywyz.tech/ready
-curl -fsS https://github.ywyz.tech/winget/information
-curl -fsS https://github.ywyz.tech/winget/status | jq '{commit,packages,versions,syncing,importedVersions,lastSuccess,lastError}'
-docker compose --env-file release.env logs --tail=100 hubproxy
-```
-
-也可以提前在容量充足的构建机上导入，减少生产机首次启动的等待。将 `image` 设置为待上线并已校验的镜像引用。在独立的离线目录执行命令，每个目录只交给一个写入进程。示例使用本版本固定的首次导入提交。
-
-```bash
-commit=129db7751ab3a3f45e2857004cb6e9a7119eae73
-curl --fail --location --retry 3 "https://codeload.github.com/microsoft/winget-pkgs/tar.gz/$commit" -o winget-pkgs.tar.gz
-mkdir -p winget-seed
-docker run --rm \
-  -v "$PWD/winget-pkgs.tar.gz:/input.tar.gz:ro" \
-  -v "$PWD/winget-seed:/catalog" \
-  "$image" ./hubproxy winget-import -dir /catalog -commit "$commit" -archive /input.tar.gz
-```
-
-导入成功后，把完整的 `winget-seed` 目录复制到部署机的新目录。备份 Compose、环境文件和现有快照，并使 Compose 挂载准备好的目录。若使用 GHCR 发布，记录镜像版本、manifest list digest 和 revision，并在发布机显式运行 `docker pull "$image"`。模板的 `pull_policy: never` 要求启动前镜像已经在本机。将相同的镜像引用写入 `release.env`，仅更新 `hubproxy` 服务。切换后核对 `/winget/status` 的提交与计数，运行 Windows 上的搜索和下载。回滚时恢复之前的镜像引用、挂载和配置。[WinGet 客户端命令](../../guides/winget/)
-
-## 回滚
-
-升级或验证失败时，使用上一次的镜像引用重建服务。以下命令适用于已有 `release.previous.env` 的部署。核对 `/ready` 的版本与升级前的记录，并用旧版支持的下载路径复测。若同时修改过宿主机配置，先恢复与旧版匹配的备份。
+生产模板把宿主机 `./winget` 挂载到 `/app/data/winget`，并只发布到 `127.0.0.1:15001`。仓库根的开发 Compose 从源码构建、发布 `5000` 端口并使用 `./data/winget`，两者不要混用。修改 `runtime.env` 后，重新运行单服务令环境生效：
 
 ```bash
 cd /opt/hubproxy
-cp -p release.previous.env release.rollback.env
+docker compose --env-file release.env up -d --no-deps hubproxy
+```
+
+目录须可写，磁盘需容纳当前快照和构建中的新快照。没有可用快照时，服务会在后台导入固定上游提交；之后默认每 24 小时检查一次上游。网络或导入失败时保留旧快照，并在配置的检查间隔与 5 分钟两者中取较短时间重试。以 `/winget/status` 的实际提交和计数为准。
+
+用自己的域名核验服务、源发现和实际生效的目录。`/winget/status` 必须返回可用的提交和正计数，不能只看 HTTP 200；刷新期间旧快照仍可服务，`syncing` 可能为 true，`lastError` 也可能非空。
+
+```bash
+public=https://proxy.example.com
+version=2026.12.4-winget.1
+curl -fsS "$public/ready" |
+  jq -e --arg v "$version" '.ready == true and .version == $v'
+curl -fsS "$public/winget/information" |
+  jq -e '.Data.SourceIdentifier == "HubProxy.WinGet.Community"'
+curl -fsS "$public/winget/status" |
+  jq -e '(.commit | test("^[0-9a-f]{40}$")) and (.packages > 0) and (.versions > 0)'
+curl -fsS "$public/winget/status" |
+  jq '{commit,packages,versions,syncing,importedVersions,lastSuccess,lastError}'
+docker compose --env-file release.env logs --tail=100 hubproxy
+```
+
+本地归档部署时，把 `version` 换成 `release.env` 中的 `git-...` 版本。
+
+也可以提前在容量充足的构建机上导入，减少生产机首次启动的等待。将 `image` 设置为待上线并已校验的镜像引用；下面的 digest 示例可直接复用。在独立的离线目录执行命令，每个目录只交给一个写入进程。示例使用本版本固定的首次导入提交。
+
+```bash
+set -euo pipefail
+image=ghcr.io/ywyz/hubproxy:2026.12.4-winget.1@sha256:3b47d75025c3d1f49f6bfb8b0f375e6aa2967606d48c2d1e66c92c867f901cb8
+commit=129db7751ab3a3f45e2857004cb6e9a7119eae73
+seed=$(mktemp -d)
+archive_dir=$(mktemp -d)
+archive="$archive_dir/winget-pkgs.tar.gz"
+curl --fail --location --retry 3 "https://codeload.github.com/microsoft/winget-pkgs/tar.gz/$commit" -o "$archive"
+docker run --rm \
+  --user "$(id -u):$(id -g)" \
+  -v "$archive:/input.tar.gz:ro" \
+  -v "$seed:/catalog" \
+  "$image" ./hubproxy winget-import -dir /catalog -commit "$commit" -archive /input.tar.gz
+printf 'Snapshot directory: %s\n' "$seed"
+```
+
+导入成功后，把`$seed` 中的全部内容（包括隐藏文件）复制到部署机的新目录。备份 Compose、环境文件和现有快照，确认运行容器的用户可读写新目录，并在保留项目名、服务名、其他挂载和运行配置的前提下，让 Compose 挂载准备好的目录。将同一个镜像引用写入 `release.env`，按上面的单服务流程上线，再核对 `/winget/status` 的提交与计数，并从 Windows 运行搜索和下载。回滚时恢复之前的镜像引用、挂载和配置。[WinGet 客户端命令](../../guides/winget/)
+
+## 回滚
+
+升级或验证失败时，使用上一次的镜像引用重建服务。以下命令适用于已有 `release.previous.env` 的部署；该文件保存上一个不同的完整引用（包括 GHCR digest），重复部署同一引用不会覆盖它。`PREVIOUS_VERSION` 必须取升级前记录的 `/ready` 版本，在同一个 shell 中将记录的版本号赋给 `PREVIOUS_VERSION`。若同时修改过宿主机配置，先恢复与旧版匹配的备份。
+
+模板的 `pull_policy: never` 不会在 `up` 时拉取镜像。因此要先用旧 env 跑一次 `compose config`，再用 `docker image inspect` 确认旧镜像仍在本机；任一步失败都会在覆盖 `release.env` 之前停止。此时按旧引用的 digest 执行 `docker pull`，或用保留的归档执行 `docker image load -i`，然后重新执行本段。旧引用确认可用后才切换 `release.env`，只重建这一个服务，并用 `jq -e` 断言 `/ready` 的 `ready` 与版本；随后用旧版支持的下载路径复测。
+
+```bash
+set -euo pipefail
+cd /opt/hubproxy
+: "${PREVIOUS_VERSION:?Set PREVIOUS_VERSION to the previously recorded /ready version}"
 unset HUBPROXY_IMAGE
+test -f release.previous.env
+docker compose --env-file release.previous.env config --quiet
+previous_image=$(docker compose --env-file release.previous.env config --images hubproxy)
+if ! docker image inspect "$previous_image" >/dev/null 2>&1; then
+  printf 'Previous image %s is missing. Pull its recorded digest or load the saved archive first.\n' "$previous_image" >&2
+  exit 1
+fi
+cp -p release.previous.env release.rollback.env
 mv release.rollback.env release.env
-docker compose --env-file release.env up -d --wait --wait-timeout 90 hubproxy
-curl -fsS http://127.0.0.1:15001/ready | jq '{ready,version}'
+docker compose --env-file release.env up -d --wait --wait-timeout 90 --no-deps hubproxy
+curl -fsS http://127.0.0.1:15001/ready |
+  jq -e --arg v "$PREVIOUS_VERSION" '.ready == true and .version == $v'
 ```

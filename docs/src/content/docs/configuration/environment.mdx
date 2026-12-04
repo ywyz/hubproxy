@@ -18,13 +18,13 @@ description: HubProxy 支持的环境变量说明。
 | `HUBPROXY_DOWNLOAD_USERNAME` | `[downloadAuth].username` | 本地下载账号 |
 | `HUBPROXY_DOWNLOAD_PASSWORD` | `[downloadAuth].password` | 本地下载密码 |
 | `HUBPROXY_WINGET_PUBLIC_BASE` | `[winget].publicBase` | WinGet 源的公共 HTTPS 基址 |
-| `HUBPROXY_WINGET_DATA_DIR` | `[winget].dataDir` | WinGet 目录和同步状态的持久化路径 |
+| `HUBPROXY_WINGET_DATA_DIR` | `[winget].dataDir` | WinGet 目录和同步状态的持久化路径。修改时需同步调整容器卷挂载目标，详见[配置参考](../reference/#winget)。 |
 | `HUBPROXY_WINGET_SYNC_INTERVAL` | `[winget].syncInterval` | WinGet 同步间隔 |
 | `RATE_LIMIT` | `[rateLimit].requestLimit` | 每 IP 每周期请求数 |
 | `RATE_PERIOD_HOURS` | `[rateLimit].periodHours` | 限流周期（小时） |
 | `IP_WHITELIST` | `[security].whiteList` | 追加限流豁免 IP，逗号分隔 |
 | `IP_BLACKLIST` | `[security].blackList` | 追加封禁 IP，逗号分隔 |
-| `ACCESS_PROXY` | `[access].proxy` | 上游 SOCKS5 代理地址 |
+| `ACCESS_PROXY` | `[access].proxy` | 文件出站代理，支持 HTTP、HTTPS 和 SOCKS5；`NO_PROXY` 可让指定主机直连 |
 | `MAX_IMAGES` | `[download].maxImages` | 批量离线镜像数量上限 |
 
 ## 示例
@@ -50,4 +50,4 @@ docker run -d \
 |------|------|
 | systemd 服务 | `CONFIG_PATH=/etc/hubproxy/config.toml`（服务文件已内置） |
 | Docker | 挂载 `/app/config.toml`，临时参数用 `-e` |
-| 开发调试 | `CONFIG_PATH=./src/config.toml go run .` |
+| 开发调试 | 仓库根目录：先在 `web` 运行 `npm ci && npm run build` 生成 `src/dist`，再 `(cd src && CONFIG_PATH=./config.toml go run .)`（POSIX shell），见[二次开发与构建](../../guides/development/) |

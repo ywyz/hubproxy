@@ -1,9 +1,9 @@
 ﻿---
 title: HubProxy Docs
-description: Build ywyz/hubproxy from source to proxy container images, repository files, HTTPS downloads, and Linux packages.
+description: Build ywyz/hubproxy from source to proxy container images, repository files, HTTPS downloads, Linux packages, and the Windows community source.
 template: splash
 hero:
-  tagline: A self-hosted download proxy for container images, repository files, and Linux packages
+  tagline: A self-hosted download proxy for container images, repository files, and Linux and Windows packages
   image:
     file: ../../../assets/hero.svg
   actions:
@@ -18,7 +18,7 @@ hero:
 
 import { Card, CardGrid } from '@astrojs/starlight/components'
 
-This guide covers the `main` branch of `ywyz/hubproxy`. The fork builds on the upstream container registry and repository file proxy with allowlisted HTTPS downloads, Linux package mirrors, and a local login for large downloads.
+This guide covers the `main` branch of `ywyz/hubproxy`. The fork builds on the upstream container registry and repository file proxy with allowlisted HTTPS downloads, Linux package mirrors, a read-only WinGet community source, and a local login for large downloads.
 
 ## What you can download
 
@@ -31,6 +31,9 @@ This guide covers the `main` branch of `ywyz/hubproxy`. The fork builds on the u
   </Card>
   <Card title="Linux packages and HTTPS files" icon="rocket">
     Point your package manager at an allowed upstream through `/mirrors/`, or allow another HTTPS file by host and path. The checkout includes rules for common Linux package repositories. [Package mirror setup](./guides/package-mirrors/)
+  </Card>
+  <Card title="Windows packages" icon="laptop">
+    Register the read-only WinGet community source once on Windows to search, download, install, and upgrade software. The instance's download rules decide each installer URL; when no rule matches, the original URL is kept. See [WinGet download details](./guides/winget/) and [transfer capabilities](./guides/capabilities/).
   </Card>
   <Card title="Large downloads" icon="approve-check">
     Once the administrator configures a local account, users can sign in at `/login` or use HTTP Basic authentication in a client to download files above the anonymous size limit. [Transfer capabilities and limits](./guides/capabilities/)

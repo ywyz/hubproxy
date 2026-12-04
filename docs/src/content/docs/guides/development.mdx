@@ -15,7 +15,7 @@ hubproxy/
 
 ## 增加加速 URL
 
-GitHub / Hugging Face 等 URL 前缀代理由 `src/handlers/github.go` 的 **`githubExps`** 控制：
+受信仓库 URL（GitHub、Hugging Face 等）的前缀代理由 `src/handlers/github.go` 的 **`githubExps`** 控制：
 
 ```go
 var githubExps = []*regexp.Regexp{
@@ -32,6 +32,8 @@ var githubExps = []*regexp.Regexp{
 
 访问控制逻辑：`src/utils/access_control.go` → `CheckGitHubAccess`。
 
+普通第三方安装器或直链不属于受信仓库 URL，无需修改识别代码：在 `config.toml` 的 `[access].directLinkWhiteList` 中按 `{域名}/{路径和查询}` 添加窄范围规则即可，详见[配置参考](../../configuration/reference/#access)。
+
 ## 增加 Docker Registry
 
 `config.toml` → `[registries]`，认证扩展点在 `src/handlers/docker.go` → `createUpstreamOptions()`。
@@ -42,18 +44,23 @@ var githubExps = []*regexp.Regexp{
 
 ## 本地开发
 
-```bash
-cd src && CONFIG_PATH=./config.toml go run .
+在仓库根目录先构建前端（自动生成 `src/dist`），再另起子 shell 启动后端：
 
-cd web && npm ci && npm run dev
+```bash
+(cd web && npm ci && npm run build)
+(cd src && CONFIG_PATH=./config.toml go run .)
 ```
 
-生产嵌入前端：
+需要前端热更新时，另开一个终端从仓库根目录运行：
 
 ```bash
-cd web && npm ci && npm run build
-# 将 dist 复制到 src/dist
-cd ../src && go build -o hubproxy .
+(cd web && npm run dev)
+```
+
+生产构建直接使用已生成的 `src/dist`：
+
+```bash
+(cd src && go build -o hubproxy .)
 ```
 
 ## Docker 构建

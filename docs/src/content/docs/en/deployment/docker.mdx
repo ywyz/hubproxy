@@ -1,27 +1,29 @@
 ---
-title: Docker Deployment
-description: Run HubProxy from source or build, deploy, and roll back a tested release image.
+title: Docker deployment
+description: Run HubProxy from source, or build, deploy, and roll back verified release images.
 ---
 
 ## Run locally from source
 
-From the repository root, use the supplied `docker-compose.yml`. It builds `hubproxy:local`, publishes host port `5000`, and mounts `./src/config.toml` read-only at `/app/config.toml`.
+Use the project's own `docker-compose.yml` at the repository root. It builds `hubproxy:local`, publishes host port `5000`, and mounts `./src/config.toml` read-only at `/app/config.toml`.
 
 ```bash
 docker compose up -d --build
 curl -fsS --retry 5 --retry-connrefused --retry-delay 1 http://127.0.0.1:5000/ready
 ```
 
-To run Docker directly, bind the port to loopback and use the configuration and package mirror allowlist bundled with the image.
+When using Docker on its own, you can listen only on the loopback address and use the image's built-in configuration and package mirror allowlist.
 
 ```bash
 docker build -t hubproxy:local .
 docker run -d --name hubproxy -p 127.0.0.1:5000:5000 --restart unless-stopped hubproxy:local
 ```
 
-## Build and transfer a release image
+## Build from source and transfer release images
 
-Use the following Bash commands when the deployment host receives a prebuilt image. Start on the build machine with the reviewed changes merged into `main`. The build uses Node.js 24, Go 1.26, and Docker Buildx. The example targets `linux/amd64`. For another architecture, change the build platform, archive name, and host architecture check together. Replace the example SSH target with an account that can manage Docker and write to the deployment directory.
+Release images have two sources: this section builds on a build machine and transfers a local archive; the next section pulls an accepted release from GHCR. Both sources ultimately write the same `release.env` and use the same single-service rollout procedure.
+
+Run the following commands on the build machine and transfer the artifacts to the deployment host that receives the prebuilt image. Start from a reviewed, merged `main`, and use Node.js 24, Go 1.26, and Docker Buildx. The examples build images for `linux/amd64`. For other architectures, also adjust the build platform, archive name, and architecture check on the host. Replace the example SSH target with an account that can manage Docker and write to the deployment directory.
 
 ```bash
 set -euo pipefail
@@ -51,24 +53,51 @@ scp deploy/compose.yaml "$target:/opt/hubproxy/compose.yaml.candidate"
 printf 'version=%s\n' "$version"
 ```
 
-The last line prints the version used for both the image tag and the `/ready` response. Keep the images, archives, and checksums for the current and previous successful release so you can roll back.
+The version number printed by the last line is used both for the image tag and in the `/ready` response. Keep the images, archives, and checksum files from this release and the previous successful release for rollback. If the deployment host only pulls from GHCR, skip this section; it needs neither an archive nor `compose.yaml.candidate` — obtain the template for the corresponding release on the host as described in the next section.
 
-### Deploy a tested commit from GHCR
+### Pull a verified release from GHCR
 
-Dispatch `docker-ghcr.yml` on the branch or tag for the tested commit and supply a new version. The workflow publishes `linux/amd64` and `linux/arm64` images. A normal push leaves this workflow idle. The following commands prompt for the published tag and the multi-platform digest from the build. Check the platforms and locally pulled image revision before setting `HUBPROXY_IMAGE` in `release.env` to the value of `image`.
+Manually run `docker-ghcr.yml` on the branch or tag corresponding to the accepted commit, and enter the version number. The workflow supports manual triggering only; ordinary pushes do not publish images. A `v` prefix in the input is stripped: entering `v2026.12.4-winget.1` produces the tag `2026.12.4-winget.1`. The workflow publishes `linux/amd64` and `linux/arm64` images and updates `latest` at the same time.
+
+The verified WinGet release serves as the fixed example below: tag `2026.12.4-winget.1`, multi-architecture index digest `sha256:3b47d75025c3d1f49f6bfb8b0f375e6aa2967606d48c2d1e66c92c867f901cb8`, corresponding revision `a485c7e264106ef3eff8d781f87f23ac6922cbc7`. [Linux full catalog reconciliation](https://github.com/ywyz/hubproxy/actions/runs/47358510103), [Windows public-network acceptance](https://github.com/ywyz/hubproxy/actions/runs/47360889112), and the [image build](https://github.com/ywyz/hubproxy/actions/runs/47360166683) preserve the evidence for this release. When deploying a different release, replace `tag`, `digest`, and the expected revision together.
 
 ```bash
-read -r -p 'GHCR version tag: ' tag
-read -r -p 'GHCR manifest list digest (sha256:...): ' digest
+set -euo pipefail
+tag=2026.12.4-winget.1
+digest=sha256:3b47d75025c3d1f49f6bfb8b0f375e6aa2967606d48c2d1e66c92c867f901cb8
 image="ghcr.io/ywyz/hubproxy:$tag@$digest"
 docker buildx imagetools inspect "$image"
 docker pull "$image"
-docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$image"
+test "$(docker image inspect --format '{{.Os}}/{{.Architecture}}' "$image")" = linux/amd64
+test "$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$image")" = a485c7e264106ef3eff8d781f87f23ac6922cbc7
 ```
 
-## Prepare the deployment host
+The image reference includes the digest so the tag cannot move. `pull_policy: never` requires the image to be on the machine before `up`; the GHCR source is already prepared at this point and needs no `docker image load` or `git-...` archive. For other architectures, change the platform check to `linux/arm64`. The rollout procedure below writes this block's `image` directly to `release.env`.
 
-Run these commands on the host. The production template, `deploy/compose.yaml`, uses a locally loaded image and configures a health check and log rotation. The service listens on `127.0.0.1:15001` on the host. For an existing deployment, back up its Compose file and mounted configuration, then reconcile them with `compose.yaml.candidate`. Preserve the project name, service name, mounts and runtime settings. Before the first upgrade, set `HUBPROXY_IMAGE` in `release.env` to the full reference of the running image and record the version reported by `/ready`. If the image uses a mutable tag such as `latest`, give the running image ID a dedicated rollback tag and record that tag.
+## Prepare the deployment host for the first time
+
+Run the following commands on the host. `deploy/compose.yaml` in the repository is the production release template: it publishes only to `127.0.0.1:15001`, mounts host `./winget` at `/app/data/winget`, uses `pull_policy: never`, and configures health checks and log rotation. The `docker-compose.yml` at the repository root is the development configuration: it builds from source, publishes port `5000`, and uses `./data/winget`. Do not mix the two.
+
+The following commands use deployment directory `/opt/hubproxy`, project name `hubproxy`, and service name `hubproxy` as examples. If a production project already exists, run them in its original directory and keep its original project name, service name, `env_file`, mounts, and ports; if the service name differs, replace `hubproxy` in the commands. Back up the existing Compose file and mount configuration before making changes. On the first migration, write the full reference of the current image as `HUBPROXY_IMAGE` in `release.env`, and note the version currently returned by `/ready` so you can pass it explicitly as `PREVIOUS_VERSION` when rolling back. If you use a mutable tag such as `latest`, first tag the running image ID with a dedicated rollback tag, then record that tag.
+
+The local-archive source transfers `compose.yaml.candidate` from the build machine. Hosts that deploy only from GHCR do not have this file; they can obtain the template for the same release from the pinned revision. Write it as a candidate and review it first; do not overwrite an existing Compose file:
+
+```bash
+set -euo pipefail
+mkdir -p /opt/hubproxy
+cd /opt/hubproxy
+umask 077
+if [ ! -f compose.yaml.candidate ]; then
+  curl --fail --silent --show-error --location --proto '=https' \
+    https://raw.githubusercontent.com/ywyz/hubproxy/a485c7e264106ef3eff8d781f87f23ac6922cbc7/deploy/compose.yaml \
+    -o compose.yaml.candidate
+fi
+grep -F 'pull_policy: never' compose.yaml.candidate
+grep -F '127.0.0.1:15001:5000' compose.yaml.candidate
+grep -F './winget:/app/data/winget' compose.yaml.candidate
+```
+
+If a candidate already exists but comes from a different release, back it up and check it manually before replacing it. Install and initialize the runtime files:
 
 ```bash
 cd /opt/hubproxy
@@ -80,37 +109,72 @@ touch runtime.env
 chmod 600 runtime.env
 ```
 
-Set `HUBPROXY_DOWNLOAD_USERNAME` and `HUBPROXY_DOWNLOAD_PASSWORD` in `runtime.env` for authenticated large downloads. The file can be empty if you do not use download login. For an existing dedicated credentials file, point the Compose `env_file` to that file. To keep custom settings, enable the template’s read-only mount at `/app/config.toml` and retain the host configuration file. `release.env` holds only the image reference. Keep these runtime settings across upgrades.
+If a Compose file already exists, do not overwrite it; merge only the necessary items from the candidate, keeping the existing filename, project name, service name, environment file, and custom mounts.
 
-Configure Caddy or Nginx on the host to forward the public HTTPS domain to `127.0.0.1:15001` and set the client IP headers. [Reverse proxy configuration](/en/deployment/reverse-proxy/)
+Put the large-file download account's `HUBPROXY_DOWNLOAD_USERNAME` and `HUBPROXY_DOWNLOAD_PASSWORD` in `runtime.env`. The file can be empty when no login is required. If you already have a dedicated credentials file, point the Compose `env_file` at the original file. If you use a custom configuration, enable the read-only volume mounted at `/app/config.toml` in the template and keep the host configuration file. `release.env` holds only the image reference. Reuse these runtime settings when updating the image.
 
-## Deploy and verify
+Have Caddy or Nginx on the host forward the public HTTPS domain to `127.0.0.1:15001`, and set the client IP request header as described in the reverse proxy guide. [Reverse proxy configuration](/en/deployment/reverse-proxy/)
 
-On the host, replace the example `version` with the build output. The commands verify the archive and image metadata before switching. They save the previous image selection when it changes and retain that backup if you retry the same release.
+## Roll out and verify
+
+Both sources share the `release.env` switch and single-service rollout procedure below. First prepare and verify the local image according to the source; the template's `pull_policy: never` does not pull the image during `up`.
+
+### Local archive
+
+On the host, replace the example `version` with the version number output by the build machine. Verify the archive and image information first.
 
 ```bash
 set -euo pipefail
 cd /opt/hubproxy
 version=git-0123456789ab
-unset HUBPROXY_IMAGE
 archive=hubproxy-$version-linux-amd64.tar.gz
 sha256sum --check "$archive.sha256"
 docker image load -i "$archive"
 test "$(docker image inspect -f '{{.Os}}/{{.Architecture}}' "hubproxy:$version")" = linux/amd64
 revision=$(docker image inspect -f '{{index .Config.Labels "org.opencontainers.image.revision"}}' "hubproxy:$version")
 test "git-${revision:0:12}" = "$version"
+image="hubproxy:$version"
+```
 
-printf 'HUBPROXY_IMAGE=hubproxy:%s\n' "$version" > release.next.env
+### GHCR release
+
+The GHCR source has no archive. Reuse the digest reference pulled in the previous section, and before writing to `release.env`, check the architecture and revision again with a `test` that can fail.
+
+```bash
+set -euo pipefail
+cd /opt/hubproxy
+tag=2026.12.4-winget.1
+digest=sha256:3b47d75025c3d1f49f6bfb8b0f375e6aa2967606d48c2d1e66c92c867f901cb8
+image="ghcr.io/ywyz/hubproxy:$tag@$digest"
+version=$tag
+docker image inspect "$image" >/dev/null
+test "$(docker image inspect -f '{{.Os}}/{{.Architecture}}' "$image")" = linux/amd64
+test "$(docker image inspect -f '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$image")" = a485c7e264106ef3eff8d781f87f23ac6922cbc7
+```
+
+### Shared release.env and single-service rollout
+
+Both sources write only the full image reference to `release.env`. Before switching, compare the image reference resolved by Compose with the current `release.env`, and back up the current file as `release.previous.env` only when the reference actually differs; redeploying the same reference leaves that backup in place, and differences in comments or quoting do not cause a false mismatch. Continuing in the same shell:
+
+```bash
+set -euo pipefail
+cd /opt/hubproxy
+unset HUBPROXY_IMAGE
+previous_image=
+if [ -f release.env ]; then
+  previous_image=$(docker compose --env-file release.env config --images hubproxy)
+fi
+printf 'HUBPROXY_IMAGE=%s\n' "$image" > release.next.env
 docker compose --env-file release.next.env config --quiet
-test "$(docker compose --env-file release.next.env config --images hubproxy)" = "hubproxy:$version"
-if [ -f release.env ] && ! cmp -s release.env release.next.env; then
+test "$(docker compose --env-file release.next.env config --images hubproxy)" = "$image"
+if [ -n "$previous_image" ] && [ "$previous_image" != "$image" ]; then
   cp -p release.env release.previous.env
 fi
 mv release.next.env release.env
-docker compose --env-file release.env up -d --wait --wait-timeout 90 hubproxy
+docker compose --env-file release.env up -d --wait --wait-timeout 90 --no-deps hubproxy
 ```
 
-Set `public` to your public service URL. From the host, use `curl` and `jq` to verify readiness and the exact version through both loopback and public HTTPS. Fetch the Ubuntu signed index through the public mirror route and check its header. If you use a custom allowlist, substitute a repository file that it allows and check the expected content.
+Replace `public` with your instance's public HTTPS origin. On the host, use `curl` and `jq` to verify ready state and version on the loopback and public addresses, then read Ubuntu's signed index header through the public proxy. If the deployment uses a custom allowlist, use an allowed repository file instead and check its contents.
 
 ```bash
 public=https://proxy.example.com
@@ -124,44 +188,80 @@ curl -fsS --max-time 60 "$public/mirrors/archive.ubuntu.com/ubuntu/dists/noble/I
 
 ## Enable the WinGet catalog
 
-Add the following line to the existing `runtime.env`. The production Compose template mounts host directory `./winget` at `/app/data/winget` in the container. For a separate installation, use the origin served by its TLS certificate. The development Compose file at the repository root uses `./data/winget` and accepts the same environment variable from the shell.
+In the existing `runtime.env`, set the HTTPS origin at which this instance serves the WinGet source. The domain below is only a placeholder and must be replaced with a domain covered by your own certificate:
 
 ```dotenv
-HUBPROXY_WINGET_PUBLIC_BASE=https://github.ywyz.tech
+HUBPROXY_WINGET_PUBLIC_BASE=https://proxy.example.com
 ```
 
-Allow write access and reserve space for the active snapshot and one new snapshot. The first background import reads an archive of a pinned upstream commit. When a new commit appears, the service builds and validates its replacement before switching. Check the service, source discovery and active catalog separately.
-
-```bash
-curl -fsS https://github.ywyz.tech/ready
-curl -fsS https://github.ywyz.tech/winget/information
-curl -fsS https://github.ywyz.tech/winget/status | jq '{commit,packages,versions,syncing,importedVersions,lastSuccess,lastError}'
-docker compose --env-file release.env logs --tail=100 hubproxy
-```
-
-To prepare the first snapshot before deployment, run the import on a build machine with sufficient disk space. Set `image` to the verified image reference you plan to deploy. Use a separate offline directory and keep one writer per catalog. The example uses the initial commit pinned by this release.
-
-```bash
-commit=129db7751ab3a3f45e2857004cb6e9a7119eae73
-curl --fail --location --retry 3 "https://codeload.github.com/microsoft/winget-pkgs/tar.gz/$commit" -o winget-pkgs.tar.gz
-mkdir -p winget-seed
-docker run --rm \
-  -v "$PWD/winget-pkgs.tar.gz:/input.tar.gz:ro" \
-  -v "$PWD/winget-seed:/catalog" \
-  "$image" ./hubproxy winget-import -dir /catalog -commit "$commit" -archive /input.tar.gz
-```
-
-Copy the completed `winget-seed` directory to a new directory on the deployment host. Back up the existing Compose and environment files and the previous snapshot, then point the Compose volume at the prepared directory. For a GHCR release, record the version, manifest list digest and image revision. Run `docker pull "$image"` on the deployment host. The template uses `pull_policy: never` and requires the image to be present locally. Set the same image reference in `release.env` and update only the `hubproxy` service. Verify the commit and counts at `/winget/status` and run a search and download from Windows. To roll back, restore the previous image reference, mount and configuration. [WinGet client commands](../../guides/winget/)
-
-## Roll back
-
-If an upgrade or smoke test fails, recreate the service with the previous image. The commands below use `release.previous.env` from a prior release. Compare the version in `/ready` with the value recorded before the upgrade and test a download path supported by the old version. If you also changed the host configuration, restore the matching backup first.
+The production template mounts host `./winget` at `/app/data/winget` and publishes only to `127.0.0.1:15001`. The development Compose at the repository root builds from source, publishes port `5000`, and uses `./data/winget`; do not mix the two. After changing `runtime.env`, re-run the single service to apply the environment:
 
 ```bash
 cd /opt/hubproxy
-cp -p release.previous.env release.rollback.env
+docker compose --env-file release.env up -d --no-deps hubproxy
+```
+
+The catalog must be writable, and the disk must hold both the current snapshot and the new snapshot being built. When no usable snapshot exists, the service imports the pinned upstream commit in the background; afterwards it checks upstream once every 24 hours by default. On network or import failure it keeps serving the old snapshot and retries after the shorter of the configured interval and 5 minutes. Check the active commit and counts at `/winget/status`.
+
+Verify the service, source discovery, and the catalog actually in effect using your own domain. `/winget/status` must return a usable commit and positive counts; do not just look for HTTP 200. During a refresh the old snapshot can still serve, `syncing` may be true, and `lastError` may also be non-empty.
+
+```bash
+public=https://proxy.example.com
+version=2026.12.4-winget.1
+curl -fsS "$public/ready" |
+  jq -e --arg v "$version" '.ready == true and .version == $v'
+curl -fsS "$public/winget/information" |
+  jq -e '.Data.SourceIdentifier == "HubProxy.WinGet.Community"'
+curl -fsS "$public/winget/status" |
+  jq -e '(.commit | test("^[0-9a-f]{40}$")) and (.packages > 0) and (.versions > 0)'
+curl -fsS "$public/winget/status" |
+  jq '{commit,packages,versions,syncing,importedVersions,lastSuccess,lastError}'
+docker compose --env-file release.env logs --tail=100 hubproxy
+```
+
+For a local-archive deployment, replace `version` with the `git-...` version in `release.env`.
+
+You can also import ahead of time on a build machine with sufficient capacity to reduce the wait for the production machine's first start. Set `image` to the verified image reference you are about to deploy; the digest example below can be reused directly. Run the commands in a separate offline directory, and give each directory only one writer process. The example uses the first-import commit pinned for this release.
+
+```bash
+set -euo pipefail
+image=ghcr.io/ywyz/hubproxy:2026.12.4-winget.1@sha256:3b47d75025c3d1f49f6bfb8b0f375e6aa2967606d48c2d1e66c92c867f901cb8
+commit=129db7751ab3a3f45e2857004cb6e9a7119eae73
+seed=$(mktemp -d)
+archive_dir=$(mktemp -d)
+archive="$archive_dir/winget-pkgs.tar.gz"
+curl --fail --location --retry 3 "https://codeload.github.com/microsoft/winget-pkgs/tar.gz/$commit" -o "$archive"
+docker run --rm \
+  --user "$(id -u):$(id -g)" \
+  -v "$archive:/input.tar.gz:ro" \
+  -v "$seed:/catalog" \
+  "$image" ./hubproxy winget-import -dir /catalog -commit "$commit" -archive /input.tar.gz
+printf 'Snapshot directory: %s\n' "$seed"
+```
+
+After a successful import, copy the contents of `$seed`, including hidden files, into a new directory on the deployment host. Give the service account read/write access to that directory. Back up the Compose file, environment files, and existing snapshot, and have Compose mount the prepared directory while keeping the project name, service name, other mounts, and runtime settings. Write the same image reference to `release.env`, roll out using the single-service procedure above, then check the commit and counts in `/winget/status` and run a search and download from Windows. When rolling back, restore the previous image reference, mounts, and configuration. [WinGet client commands](../../guides/winget/)
+
+## Rollback
+
+When an upgrade or verification fails, rebuild the service using the previous image reference. The following commands apply to deployments that already have `release.previous.env`; that file holds the last different full reference (including the GHCR digest), and redeploying the same reference does not overwrite it. `PREVIOUS_VERSION` must be the `/ready` version recorded before the upgrade — set `PREVIOUS_VERSION` to that value in the same shell. If you also changed host configuration, restore the backup matching the old version first.
+
+The template's `pull_policy: never` does not pull the image during `up`. So first run `compose config` with the old env, then use `docker image inspect` to confirm the old image is still on the machine; if either step fails, it stops before overwriting `release.env`. In that case, run `docker pull` by the old reference's digest, or `docker image load -i` with the retained archive, then re-run this block. Switch `release.env` only after the old reference is confirmed available, rebuild just this one service, and use `jq -e` to assert `/ready`'s `ready` and version; then retest using a download path the old version supports.
+
+```bash
+set -euo pipefail
+cd /opt/hubproxy
+: "${PREVIOUS_VERSION:?Set PREVIOUS_VERSION to the previously recorded /ready version}"
 unset HUBPROXY_IMAGE
+test -f release.previous.env
+docker compose --env-file release.previous.env config --quiet
+previous_image=$(docker compose --env-file release.previous.env config --images hubproxy)
+if ! docker image inspect "$previous_image" >/dev/null 2>&1; then
+  printf 'Previous image %s is missing. Pull its recorded digest or load the saved archive first.\n' "$previous_image" >&2
+  exit 1
+fi
+cp -p release.previous.env release.rollback.env
 mv release.rollback.env release.env
-docker compose --env-file release.env up -d --wait --wait-timeout 90 hubproxy
-curl -fsS http://127.0.0.1:15001/ready | jq '{ready,version}'
+docker compose --env-file release.env up -d --wait --wait-timeout 90 --no-deps hubproxy
+curl -fsS http://127.0.0.1:15001/ready |
+  jq -e --arg v "$PREVIOUS_VERSION" '.ready == true and .version == $v'
 ```

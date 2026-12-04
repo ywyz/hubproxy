@@ -80,7 +80,7 @@ HubProxy 是完全自托管的代理服务，数据与带宽由你自己控制�
 <details>
 <summary>如何添加新的加速域名？</summary>
 
-在 `src/handlers/github.go` 的 `githubExps` 数组中添加正则表达式，详见 [二次开发与构建](/guides/development/)。
+在 `config.toml` 的 `[access]` 中按 `主机/路径和查询` 向 `directLinkWhiteList` 添加规则。例如要代理 `downloads.example.com` 的发布文件，加入 `"downloads.example.com/releases/*"`；需要排除子路径时，向 `directLinkBlackList` 加入 `"downloads.example.com/releases/private/*"`，然后重启服务。内置 GitHub/Hugging Face 路径由 `whiteList` 和 `blackList` 的仓库规则控制。普通 HTTPS 直链（包括显式加代理前缀的第三方 URL）使用直链名单，未获放行时返回 403；WinGet 清单中的安装器是例外，未获放行时保留官方 URL，由客户端直接连接上游。参见 [配置参考](/configuration/reference/) 或 [WinGet 社区软件源](/guides/winget/)。
 
 </details>
 
