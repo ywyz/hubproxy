@@ -1092,22 +1092,28 @@ func validateDirectLinkTarget(ctx context.Context, targetURL *url.URL) ([]netip.
 	validated := make([]netip.Addr, 0, len(addresses))
 	for _, address := range addresses {
 		address = address.Unmap()
-		check := address
-		if wellKnownNAT64.Contains(address) {
-			// A DNS64 resolver on an IPv6-only host can synthesize either a
-			// public or local IPv4 target. Validate the embedded destination.
-			raw := address.As16()
-			check = netip.AddrFrom4([4]byte(raw[12:]))
-		}
-		if !check.IsGlobalUnicast() || check.IsPrivate() || (check.Is6() && !globalIPv6Allocation.Contains(check)) {
+		if !directLinkIPAllowed(address) {
 			return nil, "", fmt.Errorf("通用直链目标地址不可访问")
-		}
-		for _, blocked := range blockedDirectLinkNetworks {
-			if blocked.Contains(check) {
-				return nil, "", fmt.Errorf("通用直链目标地址不可访问")
-			}
 		}
 		validated = append(validated, address)
 	}
 	return validated, hostname, nil
+}
+
+func directLinkIPAllowed(address netip.Addr) bool {
+	check := address.Unmap()
+	if wellKnownNAT64.Contains(check) {
+		// DNS64 can synthesize either a public or local IPv4 destination.
+		raw := check.As16()
+		check = netip.AddrFrom4([4]byte(raw[12:]))
+	}
+	if !check.IsGlobalUnicast() || check.IsPrivate() || (check.Is6() && !globalIPv6Allocation.Contains(check)) {
+		return false
+	}
+	for _, blocked := range blockedDirectLinkNetworks {
+		if blocked.Contains(check) {
+			return false
+		}
+	}
+	return true
 }

@@ -69,7 +69,15 @@ try {
         $ready = Invoke-RestMethod "$base/ready" -MaximumRetryCount 8 -RetryIntervalSec 1
         if (-not $ready.ready) { throw 'Service readiness check failed' }
     }
-    $status = Invoke-RestMethod "$base/winget/status"
+    $deadline = (Get-Date).AddMinutes(2)
+    do {
+        $status = Invoke-RestMethod "$base/winget/status"
+        if ($status.packages -gt 0) { break }
+        if ($status.lastError -or (Get-Date) -ge $deadline) {
+            throw "Catalog did not become available: $($status | ConvertTo-Json -Compress)"
+        }
+        Start-Sleep -Seconds 1
+    } while ($true)
     $status | ConvertTo-Json -Depth 8 | Set-Content "$evidence/catalog.json"
     if ($Target -eq 'local' -and ($status.commit -ne $env:CATALOG_COMMIT -or $status.packages -ne 2 -or $status.versions -ne 3)) {
         throw "Unexpected fixture snapshot: $($status | ConvertTo-Json -Compress)"

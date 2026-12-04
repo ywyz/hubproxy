@@ -33,11 +33,11 @@ type searchRequest struct {
 }
 
 type searchVersion struct {
-	PackageVersion              string
-	Channel                     string   `json:",omitempty"`
-	ProductCodes                []string `json:",omitempty"`
-	PackageFamilyNames          []string `json:",omitempty"`
-	UpgradeCodes                []string `json:",omitempty"`
+	PackageVersion               string
+	Channel                      string   `json:",omitempty"`
+	ProductCodes                 []string `json:",omitempty"`
+	PackageFamilyNames           []string `json:",omitempty"`
+	UpgradeCodes                 []string `json:",omitempty"`
 	AppsAndFeaturesEntryVersions []string `json:",omitempty"`
 }
 

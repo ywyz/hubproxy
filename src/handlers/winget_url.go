@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"net/netip"
 	"net/url"
 	"strings"
 )
@@ -27,6 +28,11 @@ func WingetInstallerURL(publicBase, raw string) string {
 	matches, direct := matchDownloadURL(raw, false)
 	if allowed, _ := checkDownloadAccess(matches, direct); !allowed {
 		return raw
+	}
+	if direct {
+		if ip, err := netip.ParseAddr(strings.TrimSuffix(target.Hostname(), ".")); err == nil && !directLinkIPAllowed(ip) {
+			return raw
+		}
 	}
 	return strings.TrimSuffix(publicBase, "/") + "/" + raw
 }

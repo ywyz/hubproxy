@@ -18,6 +18,7 @@ const sourceIdentifier = "HubProxy.WinGet.Community"
 // WinGet negotiates the highest common contract at /information. The later
 // contracts add manifest fields and installer types to the same read API.
 var restContracts = []string{"1.10.0", "1.12.0", "1.28.0"}
+
 // Do not advertise the normalized name/publisher inclusion as unsupported.
 // WinGet 1.29 removes it before serialization and can turn an installed-only
 // correlation with no remaining keys into a FetchAllManifests request.
@@ -29,7 +30,7 @@ func Register(group *gin.RouterGroup, cat *Catalog, rewrite func(string) string)
 		c.JSON(http.StatusOK, gin.H{"Data": gin.H{
 			"SourceIdentifier": sourceIdentifier, "ServerSupportedVersions": restContracts,
 			"UnsupportedPackageMatchFields": unsupportedMatchFields,
-			"UnsupportedQueryParameters": []string{"Market"},
+			"UnsupportedQueryParameters":    []string{"Market"},
 		}})
 	})
 	api := group.Group("", func(c *gin.Context) {

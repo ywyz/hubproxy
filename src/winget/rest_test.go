@@ -81,7 +81,11 @@ func TestRESTReadFlow(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { if err := catalog.Close(); err != nil { t.Error(err) } })
+	t.Cleanup(func() {
+		if err := catalog.Close(); err != nil {
+			t.Error(err)
+		}
+	})
 	router := gin.New()
 	Register(router.Group("/winget"), catalog, func(u string) string {
 		if strings.HasPrefix(u, "https://github.com/") {
@@ -93,7 +97,12 @@ func TestRESTReadFlow(t *testing.T) {
 		return restRequest(router, method, path, body, map[string]string{"Version": "1.10.0"})
 	}
 	res := restRequest(router, "GET", "information", "", nil)
-	var info struct{ Data struct { SourceIdentifier string; ServerSupportedVersions []string } }
+	var info struct {
+		Data struct {
+			SourceIdentifier        string
+			ServerSupportedVersions []string
+		}
+	}
 	if err := json.Unmarshal(res.Body.Bytes(), &info); err != nil || info.Data.SourceIdentifier != sourceIdentifier || !reflect.DeepEqual(info.Data.ServerSupportedVersions, restContracts) {
 		t.Fatalf("information response %d %s", res.Code, res.Body)
 	}
@@ -110,7 +119,16 @@ func TestRESTReadFlow(t *testing.T) {
 		t.Fatalf("product correlation response %d %s", res.Code, res.Body)
 	}
 	res = request("GET", "packageManifests/author.tool?Version=1.0", "")
-	var document struct { Data struct {PackageIdentifier string; Versions []struct {PackageVersion string; DefaultLocale map[string]any; Installers []map[string]any} } }
+	var document struct {
+		Data struct {
+			PackageIdentifier string
+			Versions          []struct {
+				PackageVersion string
+				DefaultLocale  map[string]any
+				Installers     []map[string]any
+			}
+		}
+	}
 	if err := json.Unmarshal(res.Body.Bytes(), &document); err != nil || len(document.Data.Versions) != 1 {
 		t.Fatalf("version response %d %s", res.Code, res.Body)
 	}
@@ -119,45 +137,61 @@ func TestRESTReadFlow(t *testing.T) {
 		t.Fatalf("incomplete version response %s", res.Body)
 	}
 	x64, arm64 := version.Installers[0], version.Installers[1]
-	if x64["InstallerUrl"] != "https://hub.example/https://github.com/author/tool/releases/download/2.0/test%2Bbuild.exe?signature=a%2Fb&x=2" || x64["InstallerSha256"] != strings.Repeat("a",64) || x64["SignatureSha256"] != strings.Repeat("b",64) || x64["Architecture"] != "x64" || arm64["InstallerUrl"] != "https://unlisted.example/test.exe" || arm64["Architecture"] != "arm64" {
+	if x64["InstallerUrl"] != "https://hub.example/https://github.com/author/tool/releases/download/2.0/test%2Bbuild.exe?signature=a%2Fb&x=2" || x64["InstallerSha256"] != strings.Repeat("a", 64) || x64["SignatureSha256"] != strings.Repeat("b", 64) || x64["Architecture"] != "x64" || arm64["InstallerUrl"] != "https://unlisted.example/test.exe" || arm64["Architecture"] != "arm64" {
 		t.Fatalf("installer fields changed %s", res.Body)
 	}
-	res = request("GET","packageManifests/Author.Tool","")
+	res = request("GET", "packageManifests/Author.Tool", "")
 	if err := json.Unmarshal(res.Body.Bytes(), &document); err != nil || len(document.Data.Versions) != 2 {
-		t.Fatalf("full history response %d %s", res.Code,res.Body)
+		t.Fatalf("full history response %d %s", res.Code, res.Body)
 	}
-	for _, path := range []string{"packageManifests/Unknown.ID","packageManifests/Author.Tool?version=wrong","packageManifests/Author.Tool?Channel=beta"} {
-		r := request("GET",path,"")
+	for _, path := range []string{"packageManifests/Unknown.ID", "packageManifests/Author.Tool?version=wrong", "packageManifests/Author.Tool?Channel=beta"} {
+		r := request("GET", path, "")
 		var detail map[string]string
 		if err := json.Unmarshal(r.Body.Bytes(), &detail); err != nil || r.Code != 404 || detail["code"] == "" || detail["message"] == "" {
-			t.Errorf("missing manifest %s: %d %s",path,r.Code,r.Body)
+			t.Errorf("missing manifest %s: %d %s", path, r.Code, r.Body)
 		}
 	}
-	if r := request("POST","manifestSearch",`{"Query":{"KeyWord":"wrong","MatchType":"Exact"}}`); r.Code != http.StatusNoContent || r.Body.Len() != 0 {
-		t.Fatalf("empty search response %d %s",r.Code,r.Body)
+	if r := request("POST", "manifestSearch", `{"Query":{"KeyWord":"wrong","MatchType":"Exact"}}`); r.Code != http.StatusNoContent || r.Body.Len() != 0 {
+		t.Fatalf("empty search response %d %s", r.Code, r.Body)
 	}
-	for _, body := range []string{"{}",`{"Query":{"KeyWord":"q","MatchType":"bad"}}`,`{"FetchAllManifests":true} {}`} {
-		if r := request("POST","manifestSearch",body); r.Code != http.StatusBadRequest { t.Errorf("invalid search accepted: %s",body) }
+	for _, body := range []string{"{}", `{"Query":{"KeyWord":"q","MatchType":"bad"}}`, `{"FetchAllManifests":true} {}`} {
+		if r := request("POST", "manifestSearch", body); r.Code != http.StatusBadRequest {
+			t.Errorf("invalid search accepted: %s", body)
+		}
 	}
 }
 
 func TestRESTSearchPaginationAndFieldSemantics(t *testing.T) {
 	var s Snapshot
 	s.Commit = restFixtureCommit
-	for i:=0; i<searchPageSize+5; i++ {
-		s.Packages=append(s.Packages,PackageSummary{ID:fmt.Sprintf("Author.Tool%02d",i),Name:"Tools",Publisher:"Publisher",Tags:[]string{"utility"},Versions:[]VersionSummary{{Version:"1",UpgradeCodes:[]string{"{ABC}"},ARPVersions:[]string{"1.1"}}}})
+	for i := 0; i < searchPageSize+5; i++ {
+		s.Packages = append(s.Packages, PackageSummary{ID: fmt.Sprintf("Author.Tool%02d", i), Name: "Tools", Publisher: "Publisher", Tags: []string{"utility"}, Versions: []VersionSummary{{Version: "1", UpgradeCodes: []string{"{ABC}"}, ARPVersions: []string{"1.1"}}}})
 	}
-	request := searchRequest{MaximumResults:searchPageSize+2, Query:&searchMatch{KeyWord:"missing", MatchType:"Exact"}, Inclusions:[]packageMatch{{"Tag",searchMatch{"util","StartsWith"}}}, Filters:[]packageMatch{{"Publisher",searchMatch{"PUBLISH","Substring"}}}}
-	first, err := searchCatalog(context.Background(),&s,request,"")
-	if err!=nil || len(first.Data)!=searchPageSize || first.ContinuationToken=="" {t.Fatalf("page 1: %d, token %q, %v",len(first.Data),first.ContinuationToken,err)}
-	second, err := searchCatalog(context.Background(),&s,request,first.ContinuationToken)
-	if err!=nil || len(second.Data)!=2 || second.ContinuationToken!="" || second.Data[0].PackageIdentifier == first.Data[len(first.Data)-1].PackageIdentifier {t.Fatalf("page 2: %+v %v",second,err)}
-	if second.Data[0].Versions[0].UpgradeCodes[0]!="{ABC}" || second.Data[0].Versions[0].AppsAndFeaturesEntryVersions[0]!="1.1" { t.Fatal("upgrade metadata missing") }
-	request.Filters[0].RequestMatch=searchMatch{"publisher","Exact"}
-	if _,err:=searchCatalog(context.Background(),&s,request,first.ContinuationToken);err!=errInvalidCursor {t.Fatal("different query reused token")}
-	if page,err:=searchCatalog(context.Background(),&s,request,"");err!=nil||len(page.Data)!=0 {t.Fatal("exact publisher search ignored case")}
-	request.Filters[0].RequestMatch=searchMatch{"PUBLISH","Substring"}
-	s.Commit=strings.Repeat("b",40)
-	if _,err:=searchCatalog(context.Background(),&s,request,first.ContinuationToken);err!=errInvalidCursor {t.Fatal("old snapshot token accepted")}
-	if matchesField(&s.Packages[0],"NormalizedPackageNameAndPublisher",searchMatch{"Tools","Exact"}) { t.Fatal("name alone matched a qualified publisher/name pair") }
+	request := searchRequest{MaximumResults: searchPageSize + 2, Query: &searchMatch{KeyWord: "missing", MatchType: "Exact"}, Inclusions: []packageMatch{{"Tag", searchMatch{"util", "StartsWith"}}}, Filters: []packageMatch{{"Publisher", searchMatch{"PUBLISH", "Substring"}}}}
+	first, err := searchCatalog(context.Background(), &s, request, "")
+	if err != nil || len(first.Data) != searchPageSize || first.ContinuationToken == "" {
+		t.Fatalf("page 1: %d, token %q, %v", len(first.Data), first.ContinuationToken, err)
+	}
+	second, err := searchCatalog(context.Background(), &s, request, first.ContinuationToken)
+	if err != nil || len(second.Data) != 2 || second.ContinuationToken != "" || second.Data[0].PackageIdentifier == first.Data[len(first.Data)-1].PackageIdentifier {
+		t.Fatalf("page 2: %+v %v", second, err)
+	}
+	if second.Data[0].Versions[0].UpgradeCodes[0] != "{ABC}" || second.Data[0].Versions[0].AppsAndFeaturesEntryVersions[0] != "1.1" {
+		t.Fatal("upgrade metadata missing")
+	}
+	request.Filters[0].RequestMatch = searchMatch{"publisher", "Exact"}
+	if _, err := searchCatalog(context.Background(), &s, request, first.ContinuationToken); err != errInvalidCursor {
+		t.Fatal("different query reused token")
+	}
+	if page, err := searchCatalog(context.Background(), &s, request, ""); err != nil || len(page.Data) != 0 {
+		t.Fatal("exact publisher search ignored case")
+	}
+	request.Filters[0].RequestMatch = searchMatch{"PUBLISH", "Substring"}
+	s.Commit = strings.Repeat("b", 40)
+	if _, err := searchCatalog(context.Background(), &s, request, first.ContinuationToken); err != errInvalidCursor {
+		t.Fatal("old snapshot token accepted")
+	}
+	if matchesField(&s.Packages[0], "NormalizedPackageNameAndPublisher", searchMatch{"Tools", "Exact"}) {
+		t.Fatal("name alone matched a qualified publisher/name pair")
+	}
 }

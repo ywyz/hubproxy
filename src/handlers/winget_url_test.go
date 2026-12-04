@@ -12,7 +12,7 @@ import (
 const wingetTestOrigin = "https://hubproxy.example"
 
 func TestWingetInstallerURL(t *testing.T) {
-	newGitHubProxyTestRouter(t, "[access]\nwhiteList=['jqlang/jq']\ndirectLinkWhiteList=['cdn.example/setup/*','hubproxy.example/files/*']\ndirectLinkBlackList=['cdn.example/setup/private/*']\n")
+	newGitHubProxyTestRouter(t, "[access]\nwhiteList=['jqlang/jq']\ndirectLinkWhiteList=['cdn.example/setup/*','hubproxy.example/files/*','127.0.0.1/files/*']\ndirectLinkBlackList=['cdn.example/setup/private/*']\n")
 	for _, tt := range []struct {
 		raw   string
 		proxy bool
@@ -22,6 +22,7 @@ func TestWingetInstallerURL(t *testing.T) {
 		{"https://cdn.example/setup/v1%20File.exe?sig=b%2Fc+Z&x=1&x=2", true},
 		{"https://cdn.example/setup/private/internal.exe", false},
 		{"https://cdn.example/other/path.exe", false},
+		{"https://127.0.0.1/files/private.exe", false},
 		{"https://vendor.example/setup.exe?lang=en-US", false},
 		{"https://github.com/blocked/repo/releases/download/v1/app.exe", false},
 		{"https://github.com/jqlang/jq/releases/download/v1/installer.PS1?sig=b%2fc", false},
