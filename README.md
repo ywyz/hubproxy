@@ -10,6 +10,7 @@
 | --- | --- | --- |
 | HTTPS 文件直链 | 按预设的 GitHub、Hugging Face 等地址规则转发 | 可按主机和路径放行其他 HTTPS 文件，使用独立的 `directLinkWhiteList` 和 `directLinkBlackList`。经过 HTTPS 出站代理时，分别校验代理和下载目标的证书。 |
 | Linux 软件包源 | 无专用软件包镜像入口 | `/mirrors/<上游主机>/<路径>` 原样传输仓库元数据、软件包和签名。随附配置放行 Ubuntu、Debian、Omarchy stable、Arch、Alpine 和 Rocky Linux 的指定目录。 |
+| Windows 软件源 | 无 WinGet 目录入口 | `/winget` 提供只读的微软社区清单快照，可搜索、查看历史版本、下载、安装和升级；安装器按实例下载规则逐项决定：GitHub Release、GitHub Raw 和 Hugging Face 等内置下载路径使用仓库访问规则；其余第三方 HTTPS 安装器使用独立的直链白名单和黑名单，清单中获准且支持原样下载的地址才加代理前缀，其余保留原址。 |
 | 大文件下载 | GitHub 文件受 `[server].fileSize` 限制 | 该值成为匿名下载门槛，默认和最高均为 2 GiB。配置本地下载账户后，浏览器登录或 IDM 通过 HTTPS 认证即可下载更大的文件。分段下载按完整文件大小判断。 |
 
 从原版迁移时，保留自己的 `config.toml`，按需从 [src/config.toml](src/config.toml) 合并软件源规则。旧配置缺少直链白名单时，通用直链和软件包镜像会返回 403。登录不会放宽目标访问名单。[完整功能对比](docs/src/content/docs/guides/capabilities.mdx)
@@ -71,7 +72,7 @@ git clone https://yourdomain.com/https://github.com/ywyz/hubproxy.git
 
 ### Windows 社区软件源
 
-在每台电脑的管理员 PowerShell 中注册一次，即可从同一目录搜索、下载、安装并升级本机匹配的软件。服务端同步微软社区清单，在 WinGet 请求文件时代理已放行的下载地址。其他安装器由客户端从官方地址获取。
+在每台电脑的管理员 PowerShell 中注册一次，即可从同一目录搜索、下载、安装并升级本机匹配的软件。服务端维护微软社区清单的只读快照，并按实例下载规则为每个安装器选择代理地址：GitHub Release、GitHub Raw 和 Hugging Face 等内置下载路径使用仓库访问规则；其余第三方 HTTPS 安装器使用独立的直链白名单和黑名单，清单中获准且支持原样下载的地址才加代理前缀，其余保留原址由客户端直接连接。
 
 ```powershell
 winget source add --name hubproxy --arg https://github.ywyz.tech/winget --type Microsoft.Rest

@@ -1,9 +1,9 @@
 ﻿---
 title: HubProxy 文档
-description: 从源码部署 ywyz/hubproxy，代理 Docker 镜像、仓库文件、HTTPS 直链和 Linux 软件包下载。
+description: 从源码部署 ywyz/hubproxy，代理 Docker 镜像、仓库文件、HTTPS 直链、Linux 软件包和 Windows 社区软件源。
 template: splash
 hero:
-  tagline: 自托管 Docker 镜像、仓库文件与 Linux 软件包下载代理
+  tagline: 自托管 Docker 镜像、仓库文件与 Linux/Windows 软件包下载代理
   image:
     file: ../../assets/hero.svg
   actions:
@@ -18,7 +18,7 @@ hero:
 
 import { Card, CardGrid } from '@astrojs/starlight/components'
 
-本手册适用于 `ywyz/hubproxy` 的 `main` 分支。这个 fork 在上游的容器镜像和仓库文件代理基础上，增加了按白名单开放的 HTTPS 直链、Linux 软件包镜像入口和大文件下载登录。
+本手册适用于 `ywyz/hubproxy` 的 `main` 分支。这个 fork 在上游的容器镜像和仓库文件代理基础上，增加了按白名单开放的 HTTPS 直链、Linux 软件包镜像入口、只读 WinGet 社区源和大文件下载登录。
 
 ## 下载方式
 
@@ -31,6 +31,9 @@ import { Card, CardGrid } from '@astrojs/starlight/components'
   </Card>
   <Card title="Linux 软件包与 HTTPS 直链" icon="rocket">
     通过 `/mirrors/` 将软件包管理器连接到允许的上游，也可以按域名和路径开放其他 HTTPS 文件。仓库附带常用 Linux 软件源的白名单。[软件包镜像配置](./guides/package-mirrors/)
+  </Card>
+  <Card title="Windows 软件源" icon="laptop">
+    在 Windows 上注册一次只读的 WinGet 社区源，即可搜索、下载、安装并升级软件；安装器按本实例的下载规则逐项决定，未放行时保留原址。详见 [WinGet 下载说明](./guides/winget/) 和 [传输特性](./guides/capabilities/)。
   </Card>
   <Card title="大文件下载" icon="approve-check">
     管理员配置本地下载账号后，浏览器用户可在 `/login` 登录，命令行客户端可使用 HTTP Basic 认证，下载超过匿名大小限制的文件。[传输特性与限制](./guides/capabilities/)

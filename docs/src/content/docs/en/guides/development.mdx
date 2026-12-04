@@ -15,7 +15,7 @@ hubproxy/
 
 ## Add acceleration URLs
 
-Edit **`githubExps`** in `src/handlers/github.go`:
+Trusted repository URLs (GitHub, Hugging Face, etc.) are recognized by **`githubExps`** in `src/handlers/github.go`:
 
 ```go
 var githubExps = []*regexp.Regexp{
@@ -32,6 +32,8 @@ Requirements:
 
 Access control: `src/utils/access_control.go` → `CheckGitHubAccess`.
 
+Ordinary third-party installers and direct links are not trusted repository URLs and need no recognition code: add a narrow `{host}/{path-and-query}` rule to `[access].directLinkWhiteList` in `config.toml` instead. See the [configuration reference](../../configuration/reference/#access).
+
 ## Add Docker Registry
 
 `config.toml` → `[registries]`. Auth hook: `createUpstreamOptions()` in `src/handlers/docker.go`.
@@ -42,17 +44,23 @@ Register in `buildRouter()` in `src/main.go`.
 
 ## Local dev
 
+From the repository root, build the frontend first (this generates `src/dist`), then start the backend in a separate subshell:
+
 ```bash
-cd src && CONFIG_PATH=./config.toml go run .
-cd web && npm ci && npm run dev
+(cd web && npm ci && npm run build)
+(cd src && CONFIG_PATH=./config.toml go run .)
 ```
 
-Production embed:
+For frontend hot reload, open another terminal and run from the repository root:
 
 ```bash
-cd web && npm ci && npm run build
-# copy dist to src/dist
-cd ../src && go build -o hubproxy .
+(cd web && npm run dev)
+```
+
+The production build reuses the generated `src/dist`:
+
+```bash
+(cd src && go build -o hubproxy .)
 ```
 
 ## Docker build

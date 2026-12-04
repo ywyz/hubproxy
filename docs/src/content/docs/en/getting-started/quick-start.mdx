@@ -29,7 +29,7 @@ curl -fsSI http://127.0.0.1:5000/mirrors/deb.debian.org/debian/dists/stable/InRe
 
 Expect HTTP 200. If the request fails, run `docker compose logs --tail=50 hubproxy` from the checkout to inspect the service logs.
 
-For a Windows PC, add the public WinGet community source once, then use native WinGet commands to search, download, install and upgrade software. [WinGet community source](../../guides/winget/)
+On Windows, the public WinGet source is `https://github.ywyz.tech/winget`. For a self-hosted site, enable HTTPS, set `[winget].publicBase` to the public HTTPS origin, and wait for `/winget/status` to report a ready snapshot; then use native WinGet commands to search, download, install and upgrade software. [WinGet community source](../../guides/winget/)
 
 ## Configure your deployment
 

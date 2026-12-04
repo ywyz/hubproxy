@@ -29,7 +29,7 @@ curl -fsSI http://127.0.0.1:5000/mirrors/deb.debian.org/debian/dists/stable/InRe
 
 正常会返回 HTTP 200。若请求失败，可在仓库目录运行 `docker compose logs --tail=50 hubproxy` 查看日志。
 
-在 Windows 电脑上，注册一次公网 WinGet 源后即可用系统自带的命令搜索、下载、安装和升级软件。[WinGet 社区软件源](../../guides/winget/)
+在 Windows 电脑上，公共 WinGet 源地址为 `https://github.ywyz.tech/winget`。自建站点需先启用 HTTPS，把 `[winget].publicBase` 设为公共 HTTPS 基址，并等待 `/winget/status` 显示快照就绪；之后即可用系统自带的命令搜索、下载、安装和升级软件。[WinGet 社区软件源](../../guides/winget/)
 
 ## 调整部署
 

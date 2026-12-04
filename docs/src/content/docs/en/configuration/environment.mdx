@@ -18,13 +18,13 @@ Environment variables override config after `config.toml` is loaded. Sections no
 | `HUBPROXY_DOWNLOAD_USERNAME` | `[downloadAuth].username` | Local download account |
 | `HUBPROXY_DOWNLOAD_PASSWORD` | `[downloadAuth].password` | Local download password |
 | `HUBPROXY_WINGET_PUBLIC_BASE` | `[winget].publicBase` | Public HTTPS origin for WinGet |
-| `HUBPROXY_WINGET_DATA_DIR` | `[winget].dataDir` | Persistent WinGet catalog and sync state directory |
+| `HUBPROXY_WINGET_DATA_DIR` | `[winget].dataDir` | Persistent WinGet catalog and sync state directory. Update the container volume target when changing it; see the [configuration reference](../reference/#winget). |
 | `HUBPROXY_WINGET_SYNC_INTERVAL` | `[winget].syncInterval` | WinGet sync interval |
 | `RATE_LIMIT` | `[rateLimit].requestLimit` | Requests per IP per period |
 | `RATE_PERIOD_HOURS` | `[rateLimit].periodHours` | Rate limit period (hours) |
 | `IP_WHITELIST` | `[security].whiteList` | Append rate-limit exempt IPs, comma-separated |
 | `IP_BLACKLIST` | `[security].blackList` | Append blocked IPs, comma-separated |
-| `ACCESS_PROXY` | `[access].proxy` | Upstream SOCKS5 proxy URL |
+| `ACCESS_PROXY` | `[access].proxy` | Outbound proxy for file downloads: HTTP, HTTPS or SOCKS5; `NO_PROXY` sends matching hosts direct |
 | `MAX_IMAGES` | `[download].maxImages` | Max images per batch offline download |
 
 ## Examples
@@ -50,4 +50,4 @@ docker run -d \
 |----------|----------------|
 | systemd service | `CONFIG_PATH=/etc/hubproxy/config.toml` (built into service file) |
 | Docker | Mount `/app/config.toml`, use `-e` for quick overrides |
-| Local development | `CONFIG_PATH=./src/config.toml go run .` |
+| Local development | From the repo root, run `npm ci && npm run build` in `web` to produce `src/dist`, then `(cd src && CONFIG_PATH=./config.toml go run .)` (POSIX shell); see [Development & Build](../../guides/development/) |

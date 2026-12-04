@@ -80,7 +80,7 @@ Visit `https://example.com/ready` — a healthy response includes `ready`, `serv
 <details>
 <summary>How do I add a new acceleration domain?</summary>
 
-Add a regex to `githubExps` in `src/handlers/github.go`. See [Development & Build](/en/guides/development/).
+In `config.toml`, add a `{host}/{path-and-query}` rule to `directLinkWhiteList` under `[access]`. For example, to proxy release files from `downloads.example.com`, add `"downloads.example.com/releases/*"`; to exclude subpaths, add `"downloads.example.com/releases/private/*"` to `directLinkBlackList`, then restart the service. Built-in GitHub and Hugging Face URL patterns are controlled by the repository rules in `whiteList` and `blackList`. Arbitrary HTTPS direct links, including third-party URLs explicitly prefixed with the proxy host, use the direct-link lists and return 403 when no rule matches. WinGet manifests are the exception: an installer URL without a matching rule keeps its official address so the client connects to the upstream directly. See [Configuration reference](/en/configuration/reference/) or [WinGet community source](/en/guides/winget/).
 
 </details>
 
