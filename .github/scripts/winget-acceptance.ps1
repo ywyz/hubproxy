@@ -78,7 +78,16 @@ try {
     $null = Invoke-WinGet @('--info')
     if ($Target -eq 'local') {
         $archive = Join-Path $work 'fixture.tar.gz'
-        $null = Invoke-Recorded 'git.exe' @('-C','acceptance-upstream','archive','--format=tar.gz',"--prefix=winget-pkgs-$env:CATALOG_COMMIT/","--output=$archive",$env:CATALOG_COMMIT,'--','manifests/j/jqlang/jq/1.8.1','manifests/j/jqlang/jq/1.8.2','manifests/p/PuTTY/PuTTY/0.83.0.0')
+        $head = (Invoke-Recorded 'git.exe' @('-C','acceptance-upstream','rev-parse','HEAD')).Trim()
+        if ($head -ne $env:CATALOG_COMMIT) { throw "Expected pinned sample $env:CATALOG_COMMIT, got $head" }
+        # Archive the three materialized sparse-checkout directories. git archive
+        # on this partial clone can fetch promised objects outside the sample.
+        $prefix = "winget-pkgs-$head"
+        foreach ($path in @('manifests/j/jqlang/jq/1.8.1','manifests/j/jqlang/jq/1.8.2','manifests/p/PuTTY/PuTTY/0.83.0.0')) {
+            $out = New-Item "$work/$prefix/$path" -ItemType Directory -Force
+            Get-ChildItem -LiteralPath "acceptance-upstream/$path" -File -Filter '*.yaml' | Copy-Item -Destination $out
+        }
+        $null = Invoke-Recorded 'tar.exe' @('-czf',$archive,'-C',$work.FullName,$prefix)
         $env:HUBPROXY_WINGET_DATA_DIR = Join-Path $work 'catalog'
         $env:HUBPROXY_WINGET_PUBLIC_BASE = $base
         $env:HUBPROXY_WINGET_SYNC_INTERVAL = '24h'
