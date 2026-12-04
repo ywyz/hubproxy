@@ -1,0 +1,74 @@
+name: WinGet client acceptance
+on:
+  push:
+    branches: [codex/winget-community]
+  workflow_dispatch:
+    inputs:
+      target:
+        description: WinGet source to exercise
+        type: choice
+        options: [local, production]
+        default: local
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    env:
+      TARGET: ${{ inputs.target || 'local' }}
+      CATALOG_COMMIT: 129db7751ab3a3f45e2857004cb6e9a7119eae73
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v6
+        if: env.TARGET == 'local'
+        with:
+          repository: microsoft/winget-pkgs
+          ref: ${{ env.CATALOG_COMMIT }}
+          path: acceptance-upstream
+          persist-credentials: false
+          sparse-checkout: |
+            manifests/j/jqlang/jq/1.8.1
+            manifests/j/jqlang/jq/1.8.2
+            manifests/p/PuTTY/PuTTY/0.83.0.0
+      - uses: actions/setup-go@v6
+        if: env.TARGET == 'local'
+        with:
+          go-version-file: src/go.mod
+          cache-dependency-path: src/go.sum
+      - name: Build test service
+        if: env.TARGET == 'local'
+        shell: pwsh
+        run: |
+          # The acceptance service only serves APIs. Supply the embed directory
+          # required by go:embed without bundling the frontend on this runner.
+          New-Item src/dist -ItemType Directory -Force | Out-Null
+          Set-Content src/dist/index.html '<!doctype html>'
+          Push-Location src
+          go build -o "$env:RUNNER_TEMP/hubproxy.exe" .
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Pop-Location
+          go build -o "$env:RUNNER_TEMP/winget-https.exe" .github/scripts/winget-https.go
+      - name: Prepare native Windows Package Manager
+        shell: powershell
+        run: |
+          if (-not (Get-Command winget.exe -ErrorAction SilentlyContinue)) {
+            Install-PackageProvider -Name NuGet -Force | Out-Null
+            Install-Module -Name Microsoft.WinGet.Client -Scope CurrentUser -Repository PSGallery -Force
+            Repair-WinGetPackageManager -AllUsers
+          }
+      - name: Run client acceptance
+        shell: pwsh
+        run: ./.github/scripts/winget-acceptance.ps1 -Target $env:TARGET
+      - name: Preserve command results and local request records
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: winget-evidence-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/winget-evidence/
+          retention-days: 14

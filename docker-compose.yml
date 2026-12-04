@@ -5,11 +5,13 @@ services:
     container_name: hubproxy
     restart: always
     environment:
+      - HUBPROXY_WINGET_PUBLIC_BASE
       - HUBPROXY_DOWNLOAD_USERNAME
       - HUBPROXY_DOWNLOAD_PASSWORD
     ports:
       - "5000:5000"
     volumes:
+      - ./data/winget:/app/data/winget
       - ./src/config.toml:/app/config.toml:ro
     logging:
       driver: json-file
