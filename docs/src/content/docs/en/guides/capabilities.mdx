@@ -20,6 +20,10 @@ Both versions support Docker Registry pulls and image search, offline image tar 
 2. Keep `[access].whiteList` and `blackList` for repositories and images. In the same section, add the direct-download and package paths you use, including required CDN redirects, to `directLinkWhiteList`. Use `directLinkBlackList` to exclude individual paths. If the direct-link allowlist is absent or empty, both generic direct downloads and package mirrors return 403. [Package mirror list and examples](/en/guides/package-mirrors/)
 3. To allow downloads above the anonymous limit, set both `[downloadAuth].username` and `password`, or set `HUBPROXY_DOWNLOAD_USERNAME` and `HUBPROXY_DOWNLOAD_PASSWORD`, then restart. Browser users sign in at `/login` over HTTPS. CLI clients and IDM can send HTTP Basic credentials to the HubProxy host. Repository access rules still apply to the local download account. [Download client setup](/en/guides/github-proxy/)
 
+## WinGet community catalog
+
+Windows PCs can use `/winget` to look up packages, historical versions and installer parameters from the community manifests. Installer downloads use the proxy where allowed or go directly to the original URL. WinGet verifies the file against the upstream SHA256. [WinGet source and download examples](../winget/)
+
 ## Docker Image Pulls
 
 HubProxy fetches manifests and blobs via go-containerregistry, then returns them over HTTP.

@@ -11,7 +11,7 @@ jobs:
   build:
     runs-on: ubuntu-latest
     permissions:
-      contents: write
+      contents: read
       packages: write
     steps:
       - name: Checkout repository
@@ -37,11 +37,14 @@ jobs:
           
       - name: Set version from input
         run: |
-          VERSION=${{ github.event.inputs.version }}
+          VERSION="$RELEASE_VERSION"
           if [[ $VERSION == v* ]]; then
             VERSION=${VERSION:1}
           fi
+          [[ "$VERSION" =~ ^[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,127}$ ]]
           echo "VERSION=$VERSION" >> $GITHUB_ENV
+        env:
+          RELEASE_VERSION: ${{ inputs.version }}
 
       - name: Convert repository name to lowercase
         run: |
@@ -53,9 +56,10 @@ jobs:
         run: |
           docker buildx build --push \
             --platform linux/amd64,linux/arm64 \
-            --tag ghcr.io/${{ env.REPO_LOWER }}:${{ env.VERSION }} \
-            --tag ghcr.io/${{ env.REPO_LOWER }}:latest \
-            --build-arg VERSION=${{ env.VERSION }} \
+            --tag "ghcr.io/${REPO_LOWER}:$VERSION" \
+            --tag "ghcr.io/${REPO_LOWER}:latest" \
+            --build-arg "VERSION=$VERSION" \
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" \
             -f Dockerfile .
         env:
           GHCR_PUBLIC: true

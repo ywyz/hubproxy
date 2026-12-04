@@ -1,0 +1,68 @@
+name: WinGet catalog reconciliation
+on:
+  workflow_dispatch:
+  push:
+    branches: [codex/winget-community]
+    paths:
+      - 'src/**'
+      - '.github/scripts/verify-winget-catalog.py'
+      - '.github/workflows/winget-catalog.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      UPSTREAM: 129db7751ab3a3f45e2857004cb6e9a7119eae73
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: src/go.mod
+          cache-dependency-path: src/go.sum
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - name: Build embedded frontend
+        working-directory: web
+        run: npm ci && npm run build
+      - name: Run repository tests and build the service
+        working-directory: src
+        run: |
+          go test ./...
+          go build -trimpath -o "$RUNNER_TEMP/hubproxy" .
+      - name: Import the official commit archive
+        working-directory: ${{ runner.temp }}
+        run: |
+          curl --fail --location --retry 5 "https://codeload.github.com/microsoft/winget-pkgs/tar.gz/$UPSTREAM" -o upstream.tar.gz
+          sha256sum upstream.tar.gz
+          /usr/bin/time -v -o import-time.txt ./hubproxy winget-import -dir catalog -commit "$UPSTREAM" -archive upstream.tar.gz
+          cat import-time.txt
+          cat catalog/state.json
+      - name: Reconcile every manifest directory with the upstream Git tree
+        working-directory: ${{ runner.temp }}
+        run: |
+          git init -q --bare upstream.git
+          git --git-dir=upstream.git fetch --depth=1 --filter=blob:none https://github.com/microsoft/winget-pkgs.git "$UPSTREAM"
+          test "$(git --git-dir=upstream.git rev-parse FETCH_HEAD)" = "$UPSTREAM"
+          test "$(cat catalog/current)" = "$UPSTREAM"
+          git --git-dir=upstream.git ls-tree --full-tree -rz --name-only FETCH_HEAD -- manifests | gzip > tree.paths.gz
+          python -m pip install PyYAML==6.0.3
+          python "$GITHUB_WORKSPACE/.github/scripts/verify-winget-catalog.py" tree.paths.gz upstream.tar.gz expected.jsonl --catalog catalog | tee reconciliation.jsonl
+          tar -czf winget-snapshot.tar.gz -C catalog .
+          sha256sum winget-snapshot.tar.gz > winget-snapshot.sha256
+      - uses: actions/upload-artifact@v4
+        with:
+          name: verified-winget-catalog
+          path: |
+            ${{ runner.temp }}/winget-snapshot.tar.gz
+            ${{ runner.temp }}/winget-snapshot.sha256
+            ${{ runner.temp }}/reconciliation.jsonl
+            ${{ runner.temp }}/import-time.txt
+          compression-level: 0
+          retention-days: 7

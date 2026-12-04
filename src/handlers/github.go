@@ -259,10 +259,7 @@ func GitHubProxyHandler(c *gin.Context) {
 			c.String(http.StatusRequestedRangeNotSatisfiable, "通用直链仅支持单区间 Range 请求")
 			return
 		}
-		allowed, reason := utils.GlobalAccessController.CheckGitHubAccess(matches)
-		if directLink {
-			allowed, reason = utils.GlobalAccessController.CheckDirectLinkAccess(matches)
-		}
+		allowed, reason := checkDownloadAccess(matches, directLink)
 		if !allowed {
 			if directLink {
 				safePath, _, _ := strings.Cut(matches[1], "?")
@@ -294,6 +291,13 @@ func GitHubProxyHandler(c *gin.Context) {
 func CheckGitHubURL(u string) []string {
 	matches, _ := matchDownloadURL(u, false)
 	return matches
+}
+
+func checkDownloadAccess(matches []string, directLink bool) (bool, string) {
+	if directLink {
+		return utils.GlobalAccessController.CheckDirectLinkAccess(matches)
+	}
+	return utils.GlobalAccessController.CheckGitHubAccess(matches)
 }
 
 func isMirrorRequest(c *gin.Context) bool {
@@ -558,10 +562,7 @@ func proxyGitHubWithRedirect(
 			c.String(http.StatusForbidden, "无效的通用直链地址")
 			return
 		}
-		allowed, reason := utils.GlobalAccessController.CheckGitHubAccess(matches)
-		if targetIsDirectLink {
-			allowed, reason = utils.GlobalAccessController.CheckDirectLinkAccess(matches)
-		}
+		allowed, reason := checkDownloadAccess(matches, targetIsDirectLink)
 		if !allowed {
 			c.String(http.StatusForbidden, reason)
 			return
@@ -683,10 +684,7 @@ func proxyGitHubWithRedirect(
 				c.String(http.StatusForbidden, "无效的重定向地址")
 				return
 			}
-			allowed, reason := utils.GlobalAccessController.CheckGitHubAccess(matches)
-			if nextIsDirectLink {
-				allowed, reason = utils.GlobalAccessController.CheckDirectLinkAccess(matches)
-			}
+			allowed, reason := checkDownloadAccess(matches, nextIsDirectLink)
 			if !allowed {
 				c.String(http.StatusForbidden, reason)
 				return
@@ -710,7 +708,9 @@ func proxyGitHubWithRedirect(
 				c.String(http.StatusForbidden, reason)
 				return
 			}
-			if keepCredentials {
+			// A binary download can redirect to a script. Follow that hop here
+			// so a fresh client request cannot opt it into script rewriting.
+			if keepCredentials && (!scriptSuffix(nextURL.RequestURI()) || scriptSuffix(c.Request.URL.RequestURI())) {
 				copyResponseHeaders(c, resp.Header)
 				removeResponseEntityHeaders(c.Writer.Header())
 				c.Header("Location", "/"+nextURL.String())
@@ -822,7 +822,7 @@ func proxyGitHubWithRedirect(
 
 	// Download managers and package mirrors need the original bytes. Only
 	// transform small, ordinary anonymous script requests.
-	script := strings.HasSuffix(strings.ToLower(u), ".sh") || strings.HasSuffix(strings.ToLower(u), ".ps1")
+	script := scriptSuffix(u) && scriptSuffix(c.Request.URL.RequestURI())
 	if script && !mirror && !authenticated && requestState.method == http.MethodGet && resp.StatusCode == http.StatusOK &&
 		c.GetHeader("Range") == "" && resp.ContentLength >= 0 && resp.ContentLength <= utils.MaxShellSize {
 		proxyHost := "https://" + c.Request.Host
@@ -1092,22 +1092,28 @@ func validateDirectLinkTarget(ctx context.Context, targetURL *url.URL) ([]netip.
 	validated := make([]netip.Addr, 0, len(addresses))
 	for _, address := range addresses {
 		address = address.Unmap()
-		check := address
-		if wellKnownNAT64.Contains(address) {
-			// A DNS64 resolver on an IPv6-only host can synthesize either a
-			// public or local IPv4 target. Validate the embedded destination.
-			raw := address.As16()
-			check = netip.AddrFrom4([4]byte(raw[12:]))
-		}
-		if !check.IsGlobalUnicast() || check.IsPrivate() || (check.Is6() && !globalIPv6Allocation.Contains(check)) {
+		if !directLinkIPAllowed(address) {
 			return nil, "", fmt.Errorf("通用直链目标地址不可访问")
-		}
-		for _, blocked := range blockedDirectLinkNetworks {
-			if blocked.Contains(check) {
-				return nil, "", fmt.Errorf("通用直链目标地址不可访问")
-			}
 		}
 		validated = append(validated, address)
 	}
 	return validated, hostname, nil
+}
+
+func directLinkIPAllowed(address netip.Addr) bool {
+	check := address.Unmap()
+	if wellKnownNAT64.Contains(check) {
+		// DNS64 can synthesize either a public or local IPv4 destination.
+		raw := check.As16()
+		check = netip.AddrFrom4([4]byte(raw[12:]))
+	}
+	if !check.IsGlobalUnicast() || check.IsPrivate() || (check.Is6() && !globalIPv6Allocation.Contains(check)) {
+		return false
+	}
+	for _, blocked := range blockedDirectLinkNetworks {
+		if blocked.Contains(check) {
+			return false
+		}
+	}
+	return true
 }

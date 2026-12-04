@@ -33,3 +33,5 @@ docs/.astro/
 # Local Compose credentials
 /.env
 /deploy/runtime.env
+/data/winget/
+/deploy/winget/

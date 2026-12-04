@@ -53,6 +53,19 @@ printf 'version=%s\n' "$version"
 
 最后一行输出的版本号同时用于镜像标签和 `/ready` 响应。保留本次和上次成功发布的镜像、归档与校验文件，以便回滚。
 
+### 从 GHCR 部署已验收的提交
+
+在已验收提交对应的分支或标签上手动运行 `docker-ghcr.yml`，输入新的版本号。工作流为 `linux/amd64` 和 `linux/arm64` 发布镜像，普通推送不会触发它。下面的交互命令读取实际版本和工作流输出的多架构摘要。先确认平台和本机镜像的 revision，再把 `image` 的值写入 `release.env` 的 `HUBPROXY_IMAGE`。
+
+```bash
+read -r -p 'GHCR version tag: ' tag
+read -r -p 'GHCR manifest list digest (sha256:...): ' digest
+image="ghcr.io/ywyz/hubproxy:$tag@$digest"
+docker buildx imagetools inspect "$image"
+docker pull "$image"
+docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$image"
+```
+
 ## 首次准备部署主机
 
 在主机上运行以下命令。仓库中的 `deploy/compose.yaml` 是发布用模板，使用本地已加载的镜像，并为容器配置健康检查和日志轮转。它将服务发布到 `127.0.0.1:15001`。如果已有部署，先备份 Compose 文件和挂载的配置，对照 `compose.yaml.candidate` 合并变更，保留项目名、服务名、挂载和运行环境。首次迁移时，把当前镜像的完整引用写为 `release.env` 的 `HUBPROXY_IMAGE`，并记下当前 `/ready` 返回的版本。若使用 `latest` 等可变标签，先为运行中的镜像 ID 打上专用回滚标签，再记录这个标签。
@@ -108,6 +121,37 @@ done
 curl -fsS --max-time 60 "$public/mirrors/archive.ubuntu.com/ubuntu/dists/noble/InRelease" |
   grep -F -- '-----BEGIN PGP SIGNED MESSAGE-----'
 ```
+
+## 启用 WinGet 目录
+
+将以下一行加入现有 `runtime.env`。生产 Compose 模板将宿主机的 `./winget` 挂载到容器内的 `/app/data/winget`。自行部署时请替换为已配置 TLS 的实际域名。根目录的开发 Compose 使用 `./data/winget`，可在运行 Compose 的环境中设置同名变量。
+
+```dotenv
+HUBPROXY_WINGET_PUBLIC_BASE=https://github.ywyz.tech
+```
+
+目录须可写，磁盘需容纳当前快照和构建中的新快照。服务首次启动后在后台批量读取固定上游提交的归档。后续检测到上游有新提交时，校验新快照再切换。使用下列命令分别检查服务、源发现和实际生效的目录。
+
+```bash
+curl -fsS https://github.ywyz.tech/ready
+curl -fsS https://github.ywyz.tech/winget/information
+curl -fsS https://github.ywyz.tech/winget/status | jq '{commit,packages,versions,syncing,importedVersions,lastSuccess,lastError}'
+docker compose --env-file release.env logs --tail=100 hubproxy
+```
+
+也可以提前在容量充足的构建机上导入，减少生产机首次启动的等待。将 `image` 设置为待上线并已校验的镜像引用。在独立的离线目录执行命令，每个目录只交给一个写入进程。示例使用本版本固定的首次导入提交。
+
+```bash
+commit=129db7751ab3a3f45e2857004cb6e9a7119eae73
+curl --fail --location --retry 3 "https://codeload.github.com/microsoft/winget-pkgs/tar.gz/$commit" -o winget-pkgs.tar.gz
+mkdir -p winget-seed
+docker run --rm \
+  -v "$PWD/winget-pkgs.tar.gz:/input.tar.gz:ro" \
+  -v "$PWD/winget-seed:/catalog" \
+  "$image" ./hubproxy winget-import -dir /catalog -commit "$commit" -archive /input.tar.gz
+```
+
+导入成功后，把完整的 `winget-seed` 目录复制到部署机的新目录。备份 Compose、环境文件和现有快照，并使 Compose 挂载准备好的目录。若使用 GHCR 发布，记录镜像版本、manifest list digest 和 revision，并在发布机显式运行 `docker pull "$image"`。模板的 `pull_policy: never` 要求启动前镜像已经在本机。将相同的镜像引用写入 `release.env`，仅更新 `hubproxy` 服务。切换后核对 `/winget/status` 的提交与计数，运行 Windows 上的搜索和下载。回滚时恢复之前的镜像引用、挂载和配置。[WinGet 客户端命令](../../guides/winget/)
 
 ## 回滚
 

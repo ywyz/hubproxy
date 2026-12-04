@@ -2,6 +2,7 @@ package config
 
 import (
 	"fmt"
+	"net/url"
 	"os"
 	"strconv"
 	"strings"
@@ -23,6 +24,12 @@ type RegistryMapping struct {
 type DownloadAuthConfig struct {
 	Username string `toml:"username"`
 	Password string `toml:"password"`
+}
+
+type WingetConfig struct {
+	PublicBase   string `toml:"publicBase"`
+	DataDir      string `toml:"dataDir"`
+	SyncInterval string `toml:"syncInterval"`
 }
 
 // AppConfig 应用配置结构体
@@ -58,6 +65,7 @@ type AppConfig struct {
 	} `toml:"download"`
 
 	DownloadAuth DownloadAuthConfig `toml:"downloadAuth"`
+	Winget       WingetConfig       `toml:"winget"`
 
 	Registries map[string]RegistryMapping `toml:"registries"`
 
@@ -80,6 +88,7 @@ var (
 // DefaultConfig 返回默认配置
 func DefaultConfig() *AppConfig {
 	return &AppConfig{
+		Winget: WingetConfig{DataDir: "data/winget", SyncInterval: "24h"},
 		Server: struct {
 			Host           string `toml:"host"`
 			Port           int    `toml:"port"`
@@ -233,6 +242,18 @@ func LoadConfig() error {
 	}
 
 	overrideFromEnv(cfg)
+	if cfg.Winget.PublicBase != "" {
+		u, err := url.Parse(cfg.Winget.PublicBase)
+		if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil ||
+			(u.EscapedPath() != "" && u.EscapedPath() != "/") || strings.ContainsAny(cfg.Winget.PublicBase, "?#") {
+			return fmt.Errorf("winget.publicBase must be a public HTTPS origin")
+		}
+		cfg.Winget.PublicBase = strings.TrimSuffix(cfg.Winget.PublicBase, "/")
+		interval, err := time.ParseDuration(cfg.Winget.SyncInterval)
+		if err != nil || interval <= 0 || strings.TrimSpace(cfg.Winget.DataDir) == "" {
+			return fmt.Errorf("winget requires a data directory and a positive sync interval")
+		}
+	}
 	if strings.Contains(cfg.DownloadAuth.Username, ":") {
 		return fmt.Errorf("下载账户用户名不能包含 HTTP Basic 分隔符冒号")
 	}
@@ -243,6 +264,15 @@ func LoadConfig() error {
 
 // overrideFromEnv 从环境变量覆盖配置
 func overrideFromEnv(cfg *AppConfig) {
+	if val, ok := os.LookupEnv("HUBPROXY_WINGET_PUBLIC_BASE"); ok {
+		cfg.Winget.PublicBase = val
+	}
+	if val, ok := os.LookupEnv("HUBPROXY_WINGET_DATA_DIR"); ok {
+		cfg.Winget.DataDir = val
+	}
+	if val, ok := os.LookupEnv("HUBPROXY_WINGET_SYNC_INTERVAL"); ok {
+		cfg.Winget.SyncInterval = val
+	}
 	if val := os.Getenv("SERVER_HOST"); val != "" {
 		cfg.Server.Host = val
 	}

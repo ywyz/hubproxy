@@ -1,11 +1,13 @@
 package main
 
 import (
+	"context"
 	"embed"
 	"fmt"
 	"log"
 	"mime"
 	"net/http"
+	"os"
 	"path"
 	"strings"
 	"time"
@@ -16,6 +18,7 @@ import (
 	"hubproxy/config"
 	"hubproxy/handlers"
 	"hubproxy/utils"
+	"hubproxy/winget"
 )
 
 //go:embed all:dist
@@ -131,6 +134,12 @@ func buildRouter(cfg *config.AppConfig) *gin.Engine {
 }
 
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == "winget-import" {
+		if err := importWinget(os.Args[2:]); err != nil {
+			log.Fatal(err)
+		}
+		return
+	}
 	if err := config.LoadConfig(); err != nil {
 		fmt.Printf("配置加载失败: %v\n", err)
 		return
@@ -144,6 +153,13 @@ func main() {
 
 	cfg := config.GetConfig()
 	router := buildRouter(cfg)
+	if cfg.Winget.PublicBase != "" {
+		interval, _ := time.ParseDuration(cfg.Winget.SyncInterval)
+		catalog := winget.Start(context.Background(), cfg.Winget.DataDir, interval)
+		winget.Register(router.Group("/winget"), catalog, func(raw string) string {
+			return handlers.WingetInstallerURL(cfg.Winget.PublicBase, raw)
+		})
+	}
 
 	fmt.Printf("HubProxy 启动成功\n")
 	fmt.Printf("监听地址: %s:%d\n", cfg.Server.Host, cfg.Server.Port)

@@ -53,6 +53,19 @@ printf 'version=%s\n' "$version"
 
 The last line prints the version used for both the image tag and the `/ready` response. Keep the images, archives, and checksums for the current and previous successful release so you can roll back.
 
+### Deploy a tested commit from GHCR
+
+Dispatch `docker-ghcr.yml` on the branch or tag for the tested commit and supply a new version. The workflow publishes `linux/amd64` and `linux/arm64` images. A normal push leaves this workflow idle. The following commands prompt for the published tag and the multi-platform digest from the build. Check the platforms and locally pulled image revision before setting `HUBPROXY_IMAGE` in `release.env` to the value of `image`.
+
+```bash
+read -r -p 'GHCR version tag: ' tag
+read -r -p 'GHCR manifest list digest (sha256:...): ' digest
+image="ghcr.io/ywyz/hubproxy:$tag@$digest"
+docker buildx imagetools inspect "$image"
+docker pull "$image"
+docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$image"
+```
+
 ## Prepare the deployment host
 
 Run these commands on the host. The production template, `deploy/compose.yaml`, uses a locally loaded image and configures a health check and log rotation. The service listens on `127.0.0.1:15001` on the host. For an existing deployment, back up its Compose file and mounted configuration, then reconcile them with `compose.yaml.candidate`. Preserve the project name, service name, mounts and runtime settings. Before the first upgrade, set `HUBPROXY_IMAGE` in `release.env` to the full reference of the running image and record the version reported by `/ready`. If the image uses a mutable tag such as `latest`, give the running image ID a dedicated rollback tag and record that tag.
@@ -108,6 +121,37 @@ done
 curl -fsS --max-time 60 "$public/mirrors/archive.ubuntu.com/ubuntu/dists/noble/InRelease" |
   grep -F -- '-----BEGIN PGP SIGNED MESSAGE-----'
 ```
+
+## Enable the WinGet catalog
+
+Add the following line to the existing `runtime.env`. The production Compose template mounts host directory `./winget` at `/app/data/winget` in the container. For a separate installation, use the origin served by its TLS certificate. The development Compose file at the repository root uses `./data/winget` and accepts the same environment variable from the shell.
+
+```dotenv
+HUBPROXY_WINGET_PUBLIC_BASE=https://github.ywyz.tech
+```
+
+Allow write access and reserve space for the active snapshot and one new snapshot. The first background import reads an archive of a pinned upstream commit. When a new commit appears, the service builds and validates its replacement before switching. Check the service, source discovery and active catalog separately.
+
+```bash
+curl -fsS https://github.ywyz.tech/ready
+curl -fsS https://github.ywyz.tech/winget/information
+curl -fsS https://github.ywyz.tech/winget/status | jq '{commit,packages,versions,syncing,importedVersions,lastSuccess,lastError}'
+docker compose --env-file release.env logs --tail=100 hubproxy
+```
+
+To prepare the first snapshot before deployment, run the import on a build machine with sufficient disk space. Set `image` to the verified image reference you plan to deploy. Use a separate offline directory and keep one writer per catalog. The example uses the initial commit pinned by this release.
+
+```bash
+commit=129db7751ab3a3f45e2857004cb6e9a7119eae73
+curl --fail --location --retry 3 "https://codeload.github.com/microsoft/winget-pkgs/tar.gz/$commit" -o winget-pkgs.tar.gz
+mkdir -p winget-seed
+docker run --rm \
+  -v "$PWD/winget-pkgs.tar.gz:/input.tar.gz:ro" \
+  -v "$PWD/winget-seed:/catalog" \
+  "$image" ./hubproxy winget-import -dir /catalog -commit "$commit" -archive /input.tar.gz
+```
+
+Copy the completed `winget-seed` directory to a new directory on the deployment host. Back up the existing Compose and environment files and the previous snapshot, then point the Compose volume at the prepared directory. For a GHCR release, record the version, manifest list digest and image revision. Run `docker pull "$image"` on the deployment host. The template uses `pull_policy: never` and requires the image to be present locally. Set the same image reference in `release.env` and update only the `hubproxy` service. Verify the commit and counts at `/winget/status` and run a search and download from Windows. To roll back, restore the previous image reference, mount and configuration. [WinGet client commands](../../guides/winget/)
 
 ## Roll back
 
