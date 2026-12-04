@@ -9,6 +9,12 @@ fileSize = 2147483648
 enableH2C = false
 enableFrontend = true
 
+[winget]
+# Set the external HTTPS origin to enable the community source.
+publicBase = ""
+dataDir = "data/winget"
+syncInterval = "24h"
+
 [rateLimit]
 # 每个IP每周期允许的请求数
 requestLimit = 500

@@ -69,6 +69,18 @@ git clone https://yourdomain.com/https://github.com/ywyz/hubproxy.git
 
 使用 `/mirrors/<上游主机>/<原路径>` 可代理 Ubuntu、Debian、Omarchy stable、Arch Linux、Alpine 和 Rocky Linux 的预置软件源。例如，Ubuntu 主仓库可使用 `https://你的域名/mirrors/archive.ubuntu.com/ubuntu`。自定义挂载的 `config.toml` 会覆盖镜像配置，已有部署可将所需目录合并到直链白名单。[内置仓库清单和包管理器配置](docs/src/content/docs/guides/package-mirrors.mdx)
 
+### Windows 社区软件源
+
+在每台电脑的管理员 PowerShell 中注册一次，即可从同一目录搜索、下载、安装并升级本机匹配的软件。服务端同步微软社区清单，在 WinGet 请求文件时代理已放行的下载地址。其他安装器由客户端从官方地址获取。
+
+```powershell
+winget source add --name hubproxy --arg https://github.ywyz.tech/winget --type Microsoft.Rest
+winget search --source hubproxy jq
+winget show --id jqlang.jq -e --source hubproxy
+```
+
+[下载、安装、升级和目录状态](docs/src/content/docs/guides/winget.mdx) · [English guide](docs/src/content/docs/en/guides/winget.mdx)
+
 ## 详细文档
 
 - [中文快速开始](docs/src/content/docs/getting-started/quick-start.mdx) · [配置参考](docs/src/content/docs/configuration/reference.mdx) · [反向代理](docs/src/content/docs/deployment/reverse-proxy.mdx)

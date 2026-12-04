@@ -19,6 +19,16 @@ description: HubProxy 配置文件完整参考。
 
 `username` 和 `password` 默认均为空。两项都配置后才可登录，缺少任意一项时，超过匿名门槛的下载会被拒绝。请为代理选择独立的用户名，避免与上游账号重名，用户名中不要使用冒号。浏览器会话通过 HTTPS Cookie 保存，24 小时后或服务重启后失效；IDM 可以为 HubProxy 的 HTTPS 域名保存站点登录凭据。
 
+## [winget]
+
+在公共 HTTPS 域名上启用只读的 WinGet 社区源。[注册源并查看同步进度](../../guides/winget/)
+
+| 键 | 默认值 | 说明 |
+| --- | --- | --- |
+| `publicBase` | 空（关闭） | 公共 HTTPS 基址，例如 `https://github.ywyz.tech`，仅含协议、主机和可选端口。 |
+| `dataDir` | `data/winget` | 存放完整快照和同步状态的可写目录。 |
+| `syncInterval` | `24h` | 成功同步后等待多久再次检查上游，使用正的 Go 时间间隔，如 `12h`。 |
+
 ## [rateLimit]
 
 | 键 | 类型 | 默认值 | 说明 |
@@ -108,6 +118,10 @@ Manifest 缓存 TTL 规则：
 | 路径 | 说明 |
 |------|------|
 | `GET /ready` | 健康检查，返回 `ready`、`version`、`uptime_sec` 等（**计入** IP 限流） |
+| `GET /winget/information` | 查询源标识和支持的协议版本 |
+| `POST /winget/manifestSearch` | 按查询词、筛选条件和分页令牌搜索 |
+| `GET /winget/packageManifests/:id` | 读取所有版本，可用 `Version` 参数指定单个版本 |
+| `GET /winget/status` | 查看上游提交、目录计数、同步进度、最近成功与错误 |
 | `GET /api/search?q=...` | Docker Hub 镜像搜索 |
 | `GET /api/tags/:namespace/:name` | 镜像标签列表 |
 | `GET /api/image/info?image=...` | 镜像元信息 |

@@ -19,6 +19,16 @@ Default config path is `./config.toml` in the working directory. Override with `
 
 Set both `username` and `password` to enable a local download account. Both default to an empty string. With either value missing, downloads exceeding the anonymous threshold are unavailable. Choose a dedicated username that does not contain a colon. Browser sessions use an HTTPS-only cookie and expire after 24 hours or a service restart. IDM can save HTTP Basic credentials for the HubProxy HTTPS origin.
 
+## [winget]
+
+Enable the read-only WinGet community source on a public HTTPS origin. [Register the source and check sync progress](../../guides/winget/)
+
+| Key | Default | Description |
+| --- | --- | --- |
+| `publicBase` | Empty (disabled) | Public HTTPS origin, e.g. `https://github.ywyz.tech`, with a host and optional port. |
+| `dataDir` | `data/winget` | Writable directory for validated snapshots and sync state. |
+| `syncInterval` | `24h` | Time after a successful sync until the next upstream check. Use a positive Go duration such as `12h`. |
+
 ## [rateLimit]
 
 | Key | Type | Default | Description |
@@ -108,6 +118,10 @@ Upstream token `expires_in` is used for token cache (5-minute safety margin, min
 | Path | Description |
 |------|-------------|
 | `GET /ready` | Health check — returns `ready`, `version`, `uptime_sec`, etc. (**counts toward** rate limit) |
+| `GET /winget/information` | Discover the source identifier and supported contracts |
+| `POST /winget/manifestSearch` | Search with query terms, filters and continuation tokens |
+| `GET /winget/packageManifests/:id` | Read all versions, or select one with the `Version` query parameter |
+| `GET /winget/status` | Inspect the active commit, counts, import progress, last success and error |
 | `GET /api/search?q=...` | Docker Hub image search |
 | `GET /api/tags/:namespace/:name` | Image tag list |
 | `GET /api/image/info?image=...` | Image metadata |

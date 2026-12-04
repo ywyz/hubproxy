@@ -17,6 +17,9 @@ Environment variables override config after `config.toml` is loaded. Sections no
 | `MAX_FILE_SIZE` | `[server].fileSize` | Anonymous download limit in bytes (up to 2 GiB) |
 | `HUBPROXY_DOWNLOAD_USERNAME` | `[downloadAuth].username` | Local download account |
 | `HUBPROXY_DOWNLOAD_PASSWORD` | `[downloadAuth].password` | Local download password |
+| `HUBPROXY_WINGET_PUBLIC_BASE` | `[winget].publicBase` | Public HTTPS origin for WinGet |
+| `HUBPROXY_WINGET_DATA_DIR` | `[winget].dataDir` | Persistent WinGet catalog and sync state directory |
+| `HUBPROXY_WINGET_SYNC_INTERVAL` | `[winget].syncInterval` | WinGet sync interval |
 | `RATE_LIMIT` | `[rateLimit].requestLimit` | Requests per IP per period |
 | `RATE_PERIOD_HOURS` | `[rateLimit].periodHours` | Rate limit period (hours) |
 | `IP_WHITELIST` | `[security].whiteList` | Append rate-limit exempt IPs, comma-separated |

@@ -1,0 +1,46 @@
+---
+title: WinGet 社区软件源
+description: 在 Windows 上注册 HubProxy 软件源，查询软件与版本，按需下载安装包并升级已安装软件。
+---
+
+## 在每台 Windows 电脑上使用
+
+在管理员 PowerShell 中运行第一行，按提示确认添加源。注册只需一次。以后可在终端运行其余命令，`-e` 要求精确匹配包标识。包的历史版本由当前快照决定。
+
+```powershell
+winget source add --name hubproxy --arg https://github.ywyz.tech/winget --type Microsoft.Rest
+winget search --source hubproxy jq
+winget show --id jqlang.jq -e --source hubproxy
+winget show --id jqlang.jq -e --versions --source hubproxy
+winget download --id jqlang.jq -e --source hubproxy
+winget install --id jqlang.jq -e --source hubproxy
+```
+
+列出这台电脑上可匹配的升级，确认后执行第二行更新全部匹配项。WinGet 会结合本机的安装记录、包系列名称（PFN）和产品代码等标识关联软件。仅有同名条目而缺少发布者或有效标识时，关联可能失败。
+
+```powershell
+winget upgrade --source hubproxy
+winget upgrade --all --source hubproxy
+```
+
+## 安装包从哪里下载
+
+每次同步覆盖微软社区清单仓库在一个提交中的全部包和历史版本。索引保存安装器信息，WinGet 在下载或安装时才请求对应架构的文件。Microsoft Store 由独立的 `msstore` 源提供。[微软社区清单](https://github.com/microsoft/winget-pkgs) · [WinGet 源命令](https://learn.microsoft.com/zh-cn/windows/package-manager/winget/source)
+
+运行 `winget show` 查看所选安装器的 URL 和 SHA256。已放行的 GitHub Release 文件可得到形如 `https://github.ywyz.tech/https://github.com/jqlang/jq/releases/download/jq-1.8.2/jq-windows-amd64.exe` 的地址。第三方 HTTPS 文件按本实例的直链白名单逐条判断。同一个包的不同安装器也可能走不同路径。未获放行的地址和可能触发正文改写的脚本保留官方 URL，客户端直接连接上游。安装器启动后自行下载的组件使用安装器自己的网络设置。
+
+代理下载沿用实例的匿名大小门槛、重定向规则和 IP 限流。遇到 HTTP 401 或 429 时，查看 HubProxy 请求日志确认是哪项限制生效。WinGet 按清单中的官方哈希验证下载文件。遇到哈希错误，保留 `winget show` 给出的 URL 和 SHA256，并计算下载文件的实际值以供排查。
+
+```powershell
+Get-FileHash -Algorithm SHA256 -LiteralPath 'C:\Downloads\jq-windows-amd64.exe'
+```
+
+## 检查目录状态
+
+```powershell
+Invoke-RestMethod https://github.ywyz.tech/winget/status | Format-List
+```
+
+首次导入期间，`syncing` 和 `importedVersions` 显示进度，搜索和清单查询返回 HTTP 503。等到 `commit` 出现且 `packages`、`versions` 大于零，即可使用。后台会按配置周期检查上游。后续构建、解析或下载失败时，客户端继续使用上一份完整快照。
+
+用 `lastSuccess` 查看最近一次同步成功的时间，`lastError` 查看最近错误。网络或限流问题恢复后，服务自动重试。排查时先核对当前提交、磁盘可用空间、目录写入权限及容器到 `api.github.com`、`codeload.github.com` 的连接。服务重建后依靠挂载目录恢复快照。[Docker 部署](../../deployment/docker/) · [配置参考](../../configuration/reference/)

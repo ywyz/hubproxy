@@ -20,6 +20,10 @@ description: 对比 HubProxy 原版和本分支的下载行为，说明直链、
 2. 保留仓库及镜像用的 `[access].whiteList` 和 `blackList`。在同一节把要开放的直链、软件包目录及所需 CDN 重定向目标加入 `directLinkWhiteList`，可用 `directLinkBlackList` 排除子路径。旧配置省略直链白名单或设为 `[]` 时，通用直链和软件包镜像都会返回 403。[软件源清单和配置示例](/guides/package-mirrors/)
 3. 需要超过匿名上限的下载时，配置 `[downloadAuth].username` 和 `password`，或设置 `HUBPROXY_DOWNLOAD_USERNAME` 和 `HUBPROXY_DOWNLOAD_PASSWORD`，然后重启服务。浏览器通过 HTTPS 打开 `/login`，命令行或 IDM 可对 HubProxy 使用 HTTP Basic 认证。此账号仅用于本地下载，仓库访问规则仍然生效。[下载客户端配置](/guides/github-proxy/)
 
+## WinGet 社区目录
+
+Windows 电脑通过 `/winget` 使用社区清单中的包、历史版本和安装参数。安装器可使用获准的代理地址或原始下载地址，WinGet 按官方 SHA256 验证文件。[WinGet 软件源与下载示例](../winget/)
+
 ## Docker 镜像拉取
 
 HubProxy 通过 go-containerregistry 向上游拉取 manifest 与 blob，再以 HTTP 响应形式返回客户端。

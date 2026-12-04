@@ -6,10 +6,10 @@ services:
     env_file: ./runtime.env
     volumes:
       - ./winget:/app/data/winget
+      # Enable this mount to use your existing HubProxy configuration.
+      # - ./config.toml:/app/config.toml:ro
     ports:
       - "127.0.0.1:15001:5000"
-    # To use an existing configuration, place it next to this file and enable the mount.
-    #   - ./config.toml:/app/config.toml:ro
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:5000/ready"]
       interval: 10s

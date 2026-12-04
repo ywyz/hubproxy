@@ -29,6 +29,8 @@ curl -fsSI http://127.0.0.1:5000/mirrors/deb.debian.org/debian/dists/stable/InRe
 
 Expect HTTP 200. If the request fails, run `docker compose logs --tail=50 hubproxy` from the checkout to inspect the service logs.
 
+For a Windows PC, add the public WinGet community source once, then use native WinGet commands to search, download, install and upgrade software. [WinGet community source](../../guides/winget/)
+
 ## Configure your deployment
 
 - **Large downloads.** The default anonymous limit is 2 GiB per file. For larger downloads, set both `HUBPROXY_DOWNLOAD_USERNAME` and `HUBPROXY_DOWNLOAD_PASSWORD`, then run `docker compose up -d` to apply them. Browser users can sign in at `/login`. [Transfer capabilities](../../guides/capabilities/) · [Configuration reference](../../configuration/reference/)

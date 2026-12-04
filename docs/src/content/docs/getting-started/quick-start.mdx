@@ -29,6 +29,8 @@ curl -fsSI http://127.0.0.1:5000/mirrors/deb.debian.org/debian/dists/stable/InRe
 
 正常会返回 HTTP 200。若请求失败，可在仓库目录运行 `docker compose logs --tail=50 hubproxy` 查看日志。
 
+在 Windows 电脑上，注册一次公网 WinGet 源后即可用系统自带的命令搜索、下载、安装和升级软件。[WinGet 社区软件源](../../guides/winget/)
+
 ## 调整部署
 
 - **大文件下载。** 默认匿名单文件上限为 2 GiB。需要下载更大的文件时，配置 `HUBPROXY_DOWNLOAD_USERNAME` 和 `HUBPROXY_DOWNLOAD_PASSWORD`，再运行 `docker compose up -d` 使容器读取新值。浏览器用户可通过 `/login` 登录。[传输特性](../../guides/capabilities/) · [配置参考](../../configuration/reference/)

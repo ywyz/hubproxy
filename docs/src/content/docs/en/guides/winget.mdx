@@ -1,0 +1,46 @@
+---
+title: WinGet community source
+description: Register HubProxy on Windows, search packages and historical versions, download installers on demand, and upgrade installed software.
+---
+
+## Register and use the source
+
+Run the first command once in an administrator PowerShell on each PC. Accept the source prompt. Use the other commands in a terminal whenever needed. The `-e` option requests an exact package ID match. Version history comes from the active snapshot.
+
+```powershell
+winget source add --name hubproxy --arg https://github.ywyz.tech/winget --type Microsoft.Rest
+winget search --source hubproxy jq
+winget show --id jqlang.jq -e --source hubproxy
+winget show --id jqlang.jq -e --versions --source hubproxy
+winget download --id jqlang.jq -e --source hubproxy
+winget install --id jqlang.jq -e --source hubproxy
+```
+
+List the upgrades available on this PC. Run the second command to apply all matching upgrades. WinGet correlates installed software through installation tracking, package family names (PFNs), product codes and other identifiers. An installed entry with only a matching display name may lack enough information for correlation.
+
+```powershell
+winget upgrade --source hubproxy
+winget upgrade --all --source hubproxy
+```
+
+## Where the installer comes from
+
+Each snapshot covers every package and version present at a commit in the Microsoft community repository. WinGet requests the appropriate installer for the PC when the user downloads or installs the package. Microsoft Store packages use the separate `msstore` source. [Microsoft community manifests](https://github.com/microsoft/winget-pkgs) · [WinGet source commands](https://learn.microsoft.com/en-us/windows/package-manager/winget/source)
+
+Run `winget show` to check the selected installer URL and SHA256. For example, an allowed GitHub release can use `https://github.ywyz.tech/https://github.com/jqlang/jq/releases/download/jq-1.8.2/jq-windows-amd64.exe`. The instance checks third-party HTTPS files against its direct-link allowlist. Installers for different architectures in the same package can use different routes. WinGet uses the original URL for unlisted locations and scripts eligible for content rewriting. Downloads started by the installer itself follow that installer's own network settings.
+
+Proxy downloads use the instance's anonymous size limit, redirect policy and IP rate limit. For HTTP 401 or 429, check the HubProxy request logs for the limit that applied. WinGet validates downloaded files against the upstream manifest hash. To investigate a hash mismatch, record the URL and SHA256 reported by `winget show` and calculate the hash of the downloaded file.
+
+```powershell
+Get-FileHash -Algorithm SHA256 -LiteralPath 'C:\Downloads\jq-windows-amd64.exe'
+```
+
+## Check the active snapshot
+
+```powershell
+Invoke-RestMethod https://github.ywyz.tech/winget/status | Format-List
+```
+
+During the first import, `syncing` and `importedVersions` show progress. Search and manifest retrieval return HTTP 503 until a validated snapshot is ready. Look for a nonempty `commit` and positive `packages` and `versions` counts. Subsequent syncs check upstream on the configured interval. A failed fetch, build or parse leaves the previous complete snapshot available.
+
+Check `lastSuccess` and `lastError` for the time of the last successful sync and the last failure. The service retries automatically. Check available disk space, directory permissions and connectivity from the container to `api.github.com` and `codeload.github.com`. The persisted directory lets a replacement container open the previous snapshot. [Docker deployment](../../deployment/docker/) · [Configuration reference](../../configuration/reference/)
