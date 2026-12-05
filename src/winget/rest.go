@@ -25,6 +25,10 @@ var restContracts = []string{"1.10.0", "1.12.0", "1.28.0"}
 var unsupportedMatchFields = []string{"Market"}
 
 func Register(group *gin.RouterGroup, cat *Catalog, rewrite func(string) string) {
+	RegisterWithInstallerHash(group, cat, func(raw, _ string) string { return rewrite(raw) })
+}
+
+func RegisterWithInstallerHash(group *gin.RouterGroup, cat *Catalog, rewrite func(raw, sha string) string) {
 	group.GET("/status", func(c *gin.Context) { c.JSON(http.StatusOK, cat.Status()) })
 	group.GET("/information", func(c *gin.Context) {
 		c.JSON(http.StatusOK, gin.H{"Data": gin.H{
@@ -110,7 +114,7 @@ func catalogError(c *gin.Context, err error) bool {
 
 var errManifestNotFound = errors.New("no matching package manifest")
 
-func packageManifest(ctx context.Context, snapshot *Snapshot, id, version, channel string, rewrite func(string) string, out *bytes.Buffer) error {
+func packageManifest(ctx context.Context, snapshot *Snapshot, id, version, channel string, rewrite func(raw, sha string) string, out *bytes.Buffer) error {
 	pkg := snapshot.Package(id)
 	if pkg == nil {
 		return errManifestNotFound
@@ -148,7 +152,7 @@ func packageManifest(ctx context.Context, snapshot *Snapshot, id, version, chann
 				return errors.New("invalid installer in snapshot")
 			}
 			if url, ok := installer["InstallerUrl"].(string); ok {
-				installer["InstallerUrl"] = rewrite(url)
+				installer["InstallerUrl"] = rewrite(url, str(installer, "InstallerSha256"))
 			}
 		}
 		if count > 0 {

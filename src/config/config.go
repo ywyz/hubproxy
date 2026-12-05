@@ -65,6 +65,7 @@ type AppConfig struct {
 	} `toml:"download"`
 
 	DownloadAuth DownloadAuthConfig `toml:"downloadAuth"`
+	AdminAuth    DownloadAuthConfig `toml:"adminAuth"`
 	Winget       WingetConfig       `toml:"winget"`
 
 	Registries map[string]RegistryMapping `toml:"registries"`
@@ -257,6 +258,14 @@ func LoadConfig() error {
 	if strings.Contains(cfg.DownloadAuth.Username, ":") {
 		return fmt.Errorf("下载账户用户名不能包含 HTTP Basic 分隔符冒号")
 	}
+	if cfg.AdminAuth.Username != "" && cfg.AdminAuth.Password != "" {
+		if strings.Contains(cfg.AdminAuth.Username, ":") {
+			return fmt.Errorf("管理员用户名不能包含 HTTP Basic 分隔符冒号")
+		}
+		if cfg.AdminAuth.Username == cfg.DownloadAuth.Username {
+			return fmt.Errorf("管理员和下载账户必须使用不同的用户名")
+		}
+	}
 	setConfig(cfg)
 
 	return nil
@@ -330,5 +339,11 @@ func overrideFromEnv(cfg *AppConfig) {
 	}
 	if val, ok := os.LookupEnv("HUBPROXY_DOWNLOAD_PASSWORD"); ok {
 		cfg.DownloadAuth.Password = val
+	}
+	if val, ok := os.LookupEnv("HUBPROXY_ADMIN_USERNAME"); ok {
+		cfg.AdminAuth.Username = val
+	}
+	if val, ok := os.LookupEnv("HUBPROXY_ADMIN_PASSWORD"); ok {
+		cfg.AdminAuth.Password = val
 	}
 }

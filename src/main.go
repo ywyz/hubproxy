@@ -69,6 +69,7 @@ func registerFrontendRoutes(router *gin.Engine, enabled bool) {
 		router.GET("/", notFound)
 		router.GET("/images", notFound)
 		router.GET("/search", notFound)
+		router.GET("/admin/winget", notFound)
 		router.GET("/assets/*filepath", notFound)
 		router.GET("/favicon.ico", notFound)
 		return
@@ -77,6 +78,7 @@ func registerFrontendRoutes(router *gin.Engine, enabled bool) {
 	router.GET("/", serveSPA)
 	router.GET("/images", serveSPA)
 	router.GET("/search", serveSPA)
+	router.GET("/admin/winget", serveSPA)
 	router.GET("/favicon.ico", func(c *gin.Context) {
 		serveEmbedFile(c, "dist/favicon.ico")
 	})
@@ -90,7 +92,7 @@ func registerFrontendRoutes(router *gin.Engine, enabled bool) {
 	})
 }
 
-func buildRouter(cfg *config.AppConfig) *gin.Engine {
+func buildRouter(cfg *config.AppConfig, catalog *winget.Catalog, selections *winget.Selections) *gin.Engine {
 	gin.SetMode(gin.ReleaseMode)
 	router := gin.New()
 	router.Use(gin.Logger())
@@ -118,7 +120,19 @@ func buildRouter(cfg *config.AppConfig) *gin.Engine {
 
 	router.Use(utils.RateLimitMiddleware(globalLimiter))
 
-	handlers.RegisterDownloadAuth(router, cfg.DownloadAuth)
+	handlers.RegisterDownloadAuth(router, cfg.DownloadAuth, cfg.AdminAuth)
+	var approved func(string, string) bool
+	if selections != nil {
+		router.Use(handlers.WingetInstallerAllowlist(selections.AllowsURL))
+		approved = selections.AllowsInstaller
+	}
+	if catalog != nil {
+		winget.RegisterWithInstallerHash(router.Group("/winget"), catalog, func(raw, sha string) string {
+			return handlers.WingetInstallerURLForHash(cfg.Winget.PublicBase, raw, sha, approved)
+		})
+	}
+	admin := router.Group("/api/admin/winget", handlers.AdminOnly, handlers.AdminMutationGuard)
+	winget.RegisterAdmin(admin, catalog, selections, handlers.WingetInstallerEligible)
 
 	initHealthRoutes(router)
 	handlers.InitImageTarRoutes(router)
@@ -152,14 +166,22 @@ func main() {
 	handlers.InitDebouncer()
 
 	cfg := config.GetConfig()
-	router := buildRouter(cfg)
+	var catalog *winget.Catalog
+	var selections *winget.Selections
 	if cfg.Winget.PublicBase != "" {
 		interval, _ := time.ParseDuration(cfg.Winget.SyncInterval)
-		catalog := winget.Start(context.Background(), cfg.Winget.DataDir, interval)
-		winget.Register(router.Group("/winget"), catalog, func(raw string) string {
-			return handlers.WingetInstallerURL(cfg.Winget.PublicBase, raw)
-		})
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+		catalog = winget.Start(ctx, cfg.Winget.DataDir, interval)
+		var err error
+		selections, err = winget.OpenSelections(cfg.Winget.DataDir)
+		if err != nil {
+			log.Printf("无法打开 WinGet 安装器白名单：%v", err)
+		} else {
+			defer selections.Close()
+		}
 	}
+	router := buildRouter(cfg, catalog, selections)
 
 	fmt.Printf("HubProxy 启动成功\n")
 	fmt.Printf("监听地址: %s:%d\n", cfg.Server.Host, cfg.Server.Port)

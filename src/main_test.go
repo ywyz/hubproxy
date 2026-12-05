@@ -35,7 +35,7 @@ func newTestRouter(t *testing.T, configBody string) *gin.Engine {
 	handlers.InitImageStreamer()
 	handlers.InitDebouncer()
 
-	return buildRouter(config.GetConfig())
+	return buildRouter(config.GetConfig(), nil, nil)
 }
 
 func performRequest(router http.Handler, method, path, body string) *httptest.ResponseRecorder {

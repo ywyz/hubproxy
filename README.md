@@ -80,6 +80,8 @@ winget search --source hubproxy jq
 winget show --id jqlang.jq -e --source hubproxy
 ```
 
+管理员在 HTTPS `/login` 登录后，可在 `/admin/winget` 按包名或 ID 选择版本、勾选安装器。选择按完整下载地址和 SHA256 保存，立刻生效。管理员也可下载超过 2 GiB 的文件。[管理员配置](docs/src/content/docs/configuration/reference.mdx#adminauth)
+
 [下载、安装、升级和目录状态](docs/src/content/docs/guides/winget.mdx) · [English guide](docs/src/content/docs/en/guides/winget.mdx)
 
 ## 详细文档

@@ -194,6 +194,8 @@ In the existing `runtime.env`, set the HTTPS origin at which this instance serve
 HUBPROXY_WINGET_PUBLIC_BASE=https://proxy.example.com
 ```
 
+For web-based installer management, add `HUBPROXY_ADMIN_USERNAME` and `HUBPROXY_ADMIN_PASSWORD` to the private `runtime.env` on the deployment host. Use an independent administrator username. Keep the existing WinGet volume mounted. Recreate the service after setting the credentials. Subsequent saves in the web interface take effect immediately.
+
 The production template mounts host `./winget` at `/app/data/winget` and publishes only to `127.0.0.1:15001`. The development Compose at the repository root builds from source, publishes port `5000`, and uses `./data/winget`; do not mix the two. After changing `runtime.env`, re-run the single service to apply the environment:
 
 ```bash
@@ -239,7 +241,9 @@ docker run --rm \
 printf 'Snapshot directory: %s\n' "$seed"
 ```
 
-After a successful import, copy the contents of `$seed`, including hidden files, into a new directory on the deployment host. Give the service account read/write access to that directory. Back up the Compose file, environment files, and existing snapshot, and have Compose mount the prepared directory while keeping the project name, service name, other mounts, and runtime settings. Write the same image reference to `release.env`, roll out using the single-service procedure above, then check the commit and counts in `/winget/status` and run a search and download from Windows. When rolling back, restore the previous image reference, mounts, and configuration. [WinGet client commands](../../guides/winget/)
+After a successful import, copy the contents of `$seed`, including hidden files, into a new directory on the deployment host. Back up the Compose file, environment files, and existing snapshot. If the instance has saved installer selections, pause saves and revocations in the admin page before switching directories. Copy `installer-selections.json` from the root of the existing data directory to the root of the new directory, preserving ownership and permissions. The offline import builds only the community catalog snapshot. After the switch, check the saved packages and versions in the admin page before resuming edits.
+
+Give the service account read/write access to the new directory and have Compose mount it while keeping the project name, service name, other mounts, and runtime settings. Write the same image reference to `release.env`, roll out using the single-service procedure above, then check the commit and counts in `/winget/status` and run a search and download from Windows. When rolling back, restore the previous image reference, mounts, and configuration. If selections have changed since rollout and the rollback version supports the file format, copy the current selections file to the directory being restored before switching back. This preserves subsequent approvals and revocations. [WinGet client commands](../../guides/winget/)
 
 ## Rollback
 

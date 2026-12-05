@@ -21,6 +21,11 @@ const router = createRouter({
       component: SearchPage,
       meta: { title: '镜像搜索' },
     },
+    {
+      path: '/admin/winget',
+      component: () => import('@/pages/WingetAdminPage.vue'),
+      meta: { title: 'WinGet 管理' },
+    },
   ],
   scrollBehavior(to, from, savedPosition) {
     if (savedPosition) return savedPosition

@@ -56,10 +56,17 @@ func syncDir(dir string) error {
 }
 
 func atomicWrite(path string, b []byte) error {
+	_, err := replaceFile(path, b, syncDir)
+	return err
+}
+
+// renamed reports whether the new contents are already visible at path. After
+// rename, a directory-sync error only leaves crash durability unconfirmed.
+func replaceFile(path string, b []byte, syncParent func(string) error) (renamed bool, err error) {
 	dir := filepath.Dir(path)
 	f, err := os.CreateTemp(dir, ".atomic-")
 	if err != nil {
-		return err
+		return false, err
 	}
 	defer os.Remove(f.Name())
 	if _, err = f.Write(b); err == nil {
@@ -69,20 +76,25 @@ func atomicWrite(path string, b []byte) error {
 		err = closeErr
 	}
 	if err != nil {
-		return err
+		return false, err
 	}
 	if err = os.Rename(f.Name(), path); err != nil {
-		return err
+		return false, err
 	}
-	return syncDir(dir)
+	return true, syncParent(dir)
 }
 
 func writeJSON(path string, v any) error {
+	_, err := replaceJSON(path, v, syncDir)
+	return err
+}
+
+func replaceJSON(path string, v any, syncParent func(string) error) (bool, error) {
 	b, err := json.Marshal(v)
 	if err != nil {
-		return err
+		return false, err
 	}
-	return atomicWrite(path, b)
+	return replaceFile(path, b, syncParent)
 }
 
 func Open(dir string) (_ *Catalog, err error) {

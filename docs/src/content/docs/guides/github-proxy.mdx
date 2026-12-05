@@ -26,7 +26,7 @@ curl -L -O "https://example.com/https://ollama.com/download/OllamaSetup.exe"
 ```
 
 :::note
-通用 HTTPS 直链只放行 `[access].directLinkWhiteList` 中的目标。Docker 镜像和仓库配置已列入部分 Linux 软件源目录，其他上游需另行添加。名单缺失或为空时，所有通用直链都会返回 403。GitHub、Hugging Face、Docker 仓库使用独立的 `whiteList` / `blackList`。[预置软件包镜像源](../package-mirrors/)
+通用 HTTPS 直链可由 `[access].directLinkWhiteList` 中的匹配条目放行，也可由管理员在 `/admin/winget` 选中的精确 WinGet 安装器 URL+SHA256 放行，两者互为替代。Docker 镜像和仓库配置已列入部分 Linux 软件源目录，其他上游需另行添加。静态名单缺失或为空时，仅已选中的精确安装器仍可下载，其他通用直链返回 403；`directLinkBlackList`、公网 IP 与重定向检查对已选中的安装器同样生效。GitHub、Hugging Face、Docker 仓库使用独立的 `whiteList` / `blackList`。[预置软件包镜像源](../package-mirrors/)
 :::
 
 ### Git 全局加速
@@ -90,7 +90,7 @@ HubProxy 可自动改写 `.sh` / `.ps1` 安装脚本中的 GitHub URL（脚本�
 | 通用直链响应头 | 强制使用 `application/octet-stream`、`Content-Disposition: attachment` 和 `X-Content-Type-Options: nosniff`；同时移除 `Set-Cookie`、`WWW-Authenticate`、`Proxy-Authenticate` 等来源站认证状态头 |
 | 重定向 | 通用直链和镜像逐跳检查 HTTPS、公网地址与访问规则。GitHub 和 Hugging Face 的同源仓库跳转可返回代理内地址。跨源跳转由服务器跟随，固定公网目标 IP，并移除来源站凭据。已识别的目标仓库也须通过访问规则。需要重放已消费请求体的 `307`/`308` 返回 502。 |
 | 文件大小 | 默认匿名下载不超过 2 GiB 的文件。超过门槛返回 401；登录后直接流式传输，不设文件大小上限。分段按 `Content-Range` 的完整文件大小判断。匿名请求遇到未知长度时先暂存，所有请求共用磁盘配额。直链最多同时处理 16 个请求，资源占满时返回 503。 |
-| 资源访问 | `[access].whiteList` / `blackList` 仅限制仓库和镜像；`directLinkWhiteList` / `directLinkBlackList` 独立限制通用直链。直链白名单缺失或为空时默认拒绝。直链先拒绝目录遍历、编码分隔符和递归编码的百分号，再按 `{域名}/{路径和查询}` 匹配。域名不区分大小写，端口按数值规范化，因此省略 HTTPS 端口、`:443` 与 `:0443` 等价；路径与查询保持大小写敏感且不做空白裁剪 |
+| 资源访问 | `[access].whiteList` / `blackList` 仅限制仓库和镜像；`directLinkWhiteList` / `directLinkBlackList` 独立限制通用直链。直链白名单缺失或为空时，除管理员选中的精确 WinGet 安装器外默认拒绝，`directLinkBlackList` 对两者都生效。直链先拒绝目录遍历、编码分隔符和递归编码的百分号，再按 `{域名}/{路径和查询}` 匹配。域名不区分大小写，端口按数值规范化，因此省略 HTTPS 端口、`:443` 与 `:0443` 等价；路径与查询保持大小写敏感且不做空白裁剪 |
 
 HubProxy 会在本地解析直链域名，验证全部候选地址均为公网地址，并按候选地址依次尝试连接。代理与 `NO_PROXY` 会先按原始主机名选择，再把实际连接固定到已验证 IP。仅能由 SOCKS5 代理解析的域名会被有意拒绝，因为该协议不会向 HubProxy 暴露实际目标 IP，无法完成这项 SSRF 校验。客户端断开时，上游请求和临时文件暂存会随请求上下文停止。每次请求使用的固定目标传输会在响应结束后关闭空闲连接。访问拒绝日志不记录直链查询字符串，避免把签名 URL 凭据写入日志。
 
@@ -113,10 +113,19 @@ directLinkBlackList = []
 
 ## 大文件下载与 IDM
 
-在服务端设置环境变量 `HUBPROXY_DOWNLOAD_USERNAME`、`HUBPROXY_DOWNLOAD_PASSWORD`，也可以在 `[downloadAuth]` 下设置 `username` 和 `password`，然后重启。请通过 HTTPS 访问。没有配置账号的实例只提供门槛以内的匿名下载。
+超过匿名门槛的文件需要登录。普通下载账号和独立的管理员账号都在同一个 HTTPS `/login` 登录，都能解除大小限制；只有管理员账号才能进入 `/admin/winget` 管理安装器。两个账号的用户名必须不同，分别配置在 `[downloadAuth]` 和 `[adminAuth]` 下，也可用 `HUBPROXY_DOWNLOAD_USERNAME` / `HUBPROXY_DOWNLOAD_PASSWORD` 与 `HUBPROXY_ADMIN_USERNAME` / `HUBPROXY_ADMIN_PASSWORD` 覆盖，改完重启 HubProxy。没有配置账号的实例只提供门槛以内的匿名下载。
 
-浏览器用户在本服务的 `/login` 登录后重新打开下载链接。IDM 用户可在 **下载 → 选项 → 站点登录 → 新建** 中保存 HubProxy 的 HTTPS 站点地址和同一组账号密码，再添加普通代理下载链接。每个连接都会独立认证。上游支持字节范围时，IDM 可以并行下载和断点续传。[IDM 官方说明](https://www.internetdownloadmanager.com/support/using_idm/options.html)
+浏览器用户在 HubProxy 域名上通过 HTTPS 打开 `/login` 登录，然后在**同一站点、同一浏览器配置文件**中打开完整的代理文件地址。会话 Cookie 带 `__Host-` 前缀，只回传给这个 HTTPS 源；换域名、换配置文件或使用不保存 Cookie 的客户端都会退回匿名，超过 2 GiB 时收到 401，登录后才按流式传输，不落临时文件。管理员登录必须走 HTTPS，成功后进入 `/admin/winget`；普通下载账号没有这个入口。
 
+CLI 与 IDM 不使用浏览器 Cookie，而是对 HubProxy 主机使用 HTTPS Basic 认证。curl 只填用户名时会交互提示密码，口令不会出现在命令行或历史记录里。PowerShell 示例：
+
+```powershell
+curl.exe --fail --location --user hubproxy-admin --output model.safetensors "https://github.ywyz.tech/https://huggingface.co/openai/whisper-large-v3/resolve/main/model.safetensors"
+```
+
+不要加 `--location-trusted`：跳转到其他主机时 curl 不会跟随转发 Basic 凭据。`--fail` 让 401/403 直接失败，避免把错误响应写进 `model.safetensors`。IDM 用户可在 **下载 → 选项 → 站点登录 → 新建** 中保存 HubProxy 的 HTTPS 站点地址和同一组账号密码，再添加普通代理下载链接，每个连接都会独立认证。上游支持字节范围时，IDM 可以并行下载和断点续传。[IDM 官方说明](https://www.internetdownloadmanager.com/support/using_idm/options.html)
+
+登录只解除大小限制，不放宽访问控制：GitHub 和 Hugging Face 仓库仍受 `[access].whiteList` / `blackList` 约束；通用直链仍受 `directLinkBlackList`、公网 IP 和重定向检查约束，并由 `directLinkWhiteList` 或管理员在 `/admin/winget` 选中的精确 WinGet 安装器 URL+SHA256 之一授权。管理员的网页登录不会自动共享给 WinGet——`winget` 是独立客户端，不携带这个 Cookie，其安装器下载仍遵循匿名规则和同一套目标检查。
 ## 相关文档
 
 - [Hugging Face 加速](/guides/huggingface/)

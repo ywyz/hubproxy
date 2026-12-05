@@ -124,12 +124,18 @@ func (ac *AccessController) CheckGitHubAccess(matches []string) (allowed bool, r
 
 // CheckDirectLinkAccess 检查通用直链访问权限。主机名不区分大小写，路径和查询保持大小写敏感。
 func (ac *AccessController) CheckDirectLinkAccess(matches []string) (allowed bool, reason string) {
+	return ac.CheckDirectLinkGrant(matches, false)
+}
+
+// CheckDirectLinkGrant combines an exact installer approval with the static
+// allowlist. Both forms of authorization respect the configured blacklist.
+func (ac *AccessController) CheckDirectLinkGrant(matches []string, exactAllowed bool) (allowed bool, reason string) {
 	if len(matches) < 2 {
 		return false, "无效的通用直链格式"
 	}
 
 	cfg := config.GetConfig()
-	if len(cfg.Access.DirectLinkWhiteList) == 0 || !ac.checkDirectLinkList(matches[0], matches[1], cfg.Access.DirectLinkWhiteList) {
+	if !exactAllowed && !ac.checkDirectLinkList(matches[0], matches[1], cfg.Access.DirectLinkWhiteList) {
 		return false, "不在通用直链白名单内"
 	}
 	if len(cfg.Access.DirectLinkBlackList) > 0 && ac.checkDirectLinkList(matches[0], matches[1], cfg.Access.DirectLinkBlackList) {

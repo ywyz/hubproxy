@@ -194,6 +194,8 @@ curl -fsS --max-time 60 "$public/mirrors/archive.ubuntu.com/ubuntu/dists/noble/I
 HUBPROXY_WINGET_PUBLIC_BASE=https://proxy.example.com
 ```
 
+需要网页管理安装器时，在部署主机私有的 `runtime.env` 中设置 `HUBPROXY_ADMIN_USERNAME` 与 `HUBPROXY_ADMIN_PASSWORD`，为管理员使用独立用户名，并保留现有 WinGet 卷挂载。配置账号后重建服务，之后从网页保存安装器选择即可即时生效。
+
 生产模板把宿主机 `./winget` 挂载到 `/app/data/winget`，并只发布到 `127.0.0.1:15001`。仓库根的开发 Compose 从源码构建、发布 `5000` 端口并使用 `./data/winget`，两者不要混用。修改 `runtime.env` 后，重新运行单服务令环境生效：
 
 ```bash
@@ -239,7 +241,9 @@ docker run --rm \
 printf 'Snapshot directory: %s\n' "$seed"
 ```
 
-导入成功后，把`$seed` 中的全部内容（包括隐藏文件）复制到部署机的新目录。备份 Compose、环境文件和现有快照，确认运行容器的用户可读写新目录，并在保留项目名、服务名、其他挂载和运行配置的前提下，让 Compose 挂载准备好的目录。将同一个镜像引用写入 `release.env`，按上面的单服务流程上线，再核对 `/winget/status` 的提交与计数，并从 Windows 运行搜索和下载。回滚时恢复之前的镜像引用、挂载和配置。[WinGet 客户端命令](../../guides/winget/)
+导入成功后，把 `$seed` 中的全部内容（包括隐藏文件）复制到部署机的新目录。备份 Compose、环境文件和现有快照。已有实例若保存过安装器选择，请在切换前暂停管理页面上的保存和撤销操作，将原数据目录根部的 `installer-selections.json` 复制到新目录根部，并保留其所有者和访问权限。离线导入只生成社区目录快照。切换后，在管理页面核对已保存的包和版本，再恢复编辑。
+
+确认运行容器的用户可读写新目录，并在保留项目名、服务名、其他挂载和运行配置的前提下，让 Compose 挂载准备好的目录。将同一个镜像引用写入 `release.env`，按上面的单服务流程上线，再核对 `/winget/status` 的提交与计数，并从 Windows 运行搜索和下载。回滚时恢复之前的镜像引用、挂载和配置。如果上线后修改过授权，而回滚版本也支持该文件格式，回切前请将当前授权文件同步到将要恢复的数据目录，以保留期间的新增和撤销。[WinGet 客户端命令](../../guides/winget/)
 
 ## 回滚
 
