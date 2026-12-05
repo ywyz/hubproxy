@@ -259,7 +259,7 @@ func GitHubProxyHandler(c *gin.Context) {
 			c.String(http.StatusRequestedRangeNotSatisfiable, "通用直链仅支持单区间 Range 请求")
 			return
 		}
-		allowed, reason := checkDownloadAccess(matches, directLink)
+		allowed, reason := requestDownloadAccess(c, rawPath, matches, directLink, mirror)
 		if !allowed {
 			if directLink {
 				safePath, _, _ := strings.Cut(matches[1], "?")
@@ -562,7 +562,7 @@ func proxyGitHubWithRedirect(
 			c.String(http.StatusForbidden, "无效的通用直链地址")
 			return
 		}
-		allowed, reason := checkDownloadAccess(matches, targetIsDirectLink)
+		allowed, reason := requestDownloadAccess(c, u, matches, targetIsDirectLink, mirror)
 		if !allowed {
 			c.String(http.StatusForbidden, reason)
 			return
@@ -684,7 +684,7 @@ func proxyGitHubWithRedirect(
 				c.String(http.StatusForbidden, "无效的重定向地址")
 				return
 			}
-			allowed, reason := checkDownloadAccess(matches, nextIsDirectLink)
+			allowed, reason := requestDownloadAccess(c, nextURL.String(), matches, nextIsDirectLink, mirror)
 			if !allowed {
 				c.String(http.StatusForbidden, reason)
 				return

@@ -1,4 +1,4 @@
-class ApiError extends Error {
+export class ApiError extends Error {
   status: number
 
   constructor(message: string, status: number) {
@@ -26,7 +26,7 @@ async function parseError(res: Response): Promise<string> {
   }
 }
 
-async function getJSON<T>(url: string, init?: RequestInit): Promise<T> {
+export async function apiRequest(url: string, init?: RequestInit): Promise<Response> {
   const res = await fetch(url, {
     ...init,
     headers: {
@@ -36,7 +36,11 @@ async function getJSON<T>(url: string, init?: RequestInit): Promise<T> {
     cache: 'no-store',
   })
   if (!res.ok) throw new ApiError(await parseError(res), res.status)
-  return (await res.json()) as T
+  return res
+}
+
+export async function getJSON<T>(url: string, init?: RequestInit): Promise<T> {
+  return (await apiRequest(url, init)).json() as Promise<T>
 }
 
 export interface PrepareDownloadResponse {

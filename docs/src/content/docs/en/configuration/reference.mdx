@@ -1,4 +1,4 @@
-﻿---
+---
 title: config.toml Reference
 description: Complete reference for the HubProxy configuration file.
 ---
@@ -17,7 +17,13 @@ Default config path is `./config.toml` in the working directory. Override with `
 
 ## [downloadAuth]
 
-Set both `username` and `password` to enable a local download account. Both default to an empty string. With either value missing, downloads exceeding the anonymous threshold are unavailable. Choose a dedicated username that does not contain a colon. Browser sessions use an HTTPS-only cookie and expire after 24 hours or a service restart. IDM can save HTTP Basic credentials for the HubProxy HTTPS origin.
+Set both `username` and `password` to enable a local download account. Both default to an empty string. Choose a dedicated username that does not contain a colon. Browser sessions use an HTTPS-only cookie and expire after 24 hours or a service restart. IDM can save HTTP Basic credentials for the HubProxy HTTPS origin.
+
+## [adminAuth]
+
+Set a separate `username` and `password` for the administrator. Management is disabled by default. Sign in at `/login` over HTTPS to open `/admin/winget`. An administrator can approve exact installers and download files above the anonymous size limit. A download-only account cannot change the approvals.
+
+The selected installers are stored in `installer-selections.json` under `[winget].dataDir`. Keep that directory on a writable persistent volume. Saving a selection takes effect immediately. [WinGet guide](../../guides/winget/)
 
 ## [winget]
 
@@ -61,7 +67,7 @@ Pulling one Docker image triggers multiple layer requests — each HTTP request 
 |-----|-------------|
 | `whiteList` | Allowed repos/images (empty = no restriction; does not authorize direct links) |
 | `blackList` | Blocked repos/images (does not apply to direct links) |
-| `directLinkWhiteList` | Allowed HTTPS direct links and package repository paths. The bundled configuration includes [selected official Linux package repositories](../../guides/package-mirrors/). A missing or empty list denies all. |
+| `directLinkWhiteList` | Allowed HTTPS direct links and package repository paths. The bundled configuration includes [selected official Linux package repositories](../../guides/package-mirrors/). Administrators can separately approve an exact WinGet installer URL. The direct-link blocklist still applies. |
 | `directLinkBlackList` | Blocked arbitrary HTTPS direct links |
 | `proxy` | Outbound proxy for file downloads, supporting HTTP, HTTPS and SOCKS5, e.g. `socks5://127.0.0.1:1080` or `http://user:pass@host:8080`; `NO_PROXY` sends matching hosts direct |
 

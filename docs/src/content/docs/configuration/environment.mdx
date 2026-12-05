@@ -17,6 +17,8 @@ description: HubProxy 支持的环境变量说明。
 | `MAX_FILE_SIZE` | `[server].fileSize` | 匿名下载门槛（字节），最高 2 GiB |
 | `HUBPROXY_DOWNLOAD_USERNAME` | `[downloadAuth].username` | 本地下载账号 |
 | `HUBPROXY_DOWNLOAD_PASSWORD` | `[downloadAuth].password` | 本地下载密码 |
+| `HUBPROXY_ADMIN_USERNAME` | `[adminAuth].username` | WinGet 安装器管理员账号 |
+| `HUBPROXY_ADMIN_PASSWORD` | `[adminAuth].password` | 管理员密码 |
 | `HUBPROXY_WINGET_PUBLIC_BASE` | `[winget].publicBase` | WinGet 源的公共 HTTPS 基址 |
 | `HUBPROXY_WINGET_DATA_DIR` | `[winget].dataDir` | WinGet 目录和同步状态的持久化路径。修改时需同步调整容器卷挂载目标，详见[配置参考](../reference/#winget)。 |
 | `HUBPROXY_WINGET_SYNC_INTERVAL` | `[winget].syncInterval` | WinGet 同步间隔 |

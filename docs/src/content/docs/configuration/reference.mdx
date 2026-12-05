@@ -1,4 +1,4 @@
-﻿---
+---
 title: config.toml 参考
 description: HubProxy 配置文件完整参考。
 ---
@@ -17,7 +17,13 @@ description: HubProxy 配置文件完整参考。
 
 ## [downloadAuth]
 
-`username` 和 `password` 默认均为空。两项都配置后才可登录，缺少任意一项时，超过匿名门槛的下载会被拒绝。请为代理选择独立的用户名，避免与上游账号重名，用户名中不要使用冒号。浏览器会话通过 HTTPS Cookie 保存，24 小时后或服务重启后失效；IDM 可以为 HubProxy 的 HTTPS 域名保存站点登录凭据。
+`username` 和 `password` 默认均为空。两项都配置后，此账号才能登录下载。请为代理选择独立的用户名，避免与上游账号重名，用户名中不要使用冒号。浏览器会话通过 HTTPS Cookie 保存，24 小时后或服务重启后失效；IDM 可以为 HubProxy 的 HTTPS 域名保存站点登录凭据。
+
+## [adminAuth]
+
+设置独立的管理员 `username` 和 `password`。默认关闭管理功能。通过 HTTPS 在 `/login` 登录后，管理员可以进入 `/admin/winget` 勾选安装器，也可以下载超过匿名门槛的文件。普通下载账号只具备下载权限。
+
+勾选记录保存在 `[winget].dataDir` 下的 `installer-selections.json`。将该目录挂载到可写的持久化卷，保存后立即生效，重建容器后继续可用。[WinGet 使用指南](../../guides/winget/)
 
 ## [winget]
 
@@ -61,7 +67,7 @@ Docker 拉取一个镜像会请求多个 layer，每个 HTTP 请求均消耗限�
 |----|------|
 | `whiteList` | 允许代理的仓库/镜像（空=不限制；不授权通用直链） |
 | `blackList` | 禁止代理的仓库/镜像（不作用于通用直链） |
-| `directLinkWhiteList` | 允许代理的通用 HTTPS 直链和软件源目录。随附配置包含[部分 Linux 官方软件源](../../guides/package-mirrors/)，省略或清空名单会拒绝全部。 |
+| `directLinkWhiteList` | 允许代理的通用 HTTPS 直链和软件源目录。随附配置包含[部分 Linux 官方软件源](../../guides/package-mirrors/)。管理员从 WinGet 清单勾选的安装器按完整 URL 独立授权，直链黑名单仍然生效。 |
 | `directLinkBlackList` | 禁止代理的通用 HTTPS 直链 |
 | `proxy` | 文件出站代理，支持 HTTP、HTTPS 和 SOCKS5，如 `socks5://127.0.0.1:1080` 或 `http://user:pass@host:8080`；`NO_PROXY` 可让指定主机直连 |
 

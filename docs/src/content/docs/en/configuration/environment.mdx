@@ -17,6 +17,8 @@ Environment variables override config after `config.toml` is loaded. Sections no
 | `MAX_FILE_SIZE` | `[server].fileSize` | Anonymous download limit in bytes (up to 2 GiB) |
 | `HUBPROXY_DOWNLOAD_USERNAME` | `[downloadAuth].username` | Local download account |
 | `HUBPROXY_DOWNLOAD_PASSWORD` | `[downloadAuth].password` | Local download password |
+| `HUBPROXY_ADMIN_USERNAME` | `[adminAuth].username` | WinGet installer administrator |
+| `HUBPROXY_ADMIN_PASSWORD` | `[adminAuth].password` | Administrator password |
 | `HUBPROXY_WINGET_PUBLIC_BASE` | `[winget].publicBase` | Public HTTPS origin for WinGet |
 | `HUBPROXY_WINGET_DATA_DIR` | `[winget].dataDir` | Persistent WinGet catalog and sync state directory. Update the container volume target when changing it; see the [configuration reference](../reference/#winget). |
 | `HUBPROXY_WINGET_SYNC_INTERVAL` | `[winget].syncInterval` | WinGet sync interval |

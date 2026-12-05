@@ -3,6 +3,8 @@ package utils
 import (
 	"fmt"
 	"net"
+	"net/http"
+	"net/netip"
 	"strings"
 	"sync"
 	"time"
@@ -28,6 +30,27 @@ var trustedProxyCIDRs = []string{
 // ConfigureTrustedProxies 可信反代
 func ConfigureTrustedProxies(router *gin.Engine) {
 	_ = router.SetTrustedProxies(trustedProxyCIDRs)
+}
+
+// RequestHTTPS accepts a forwarded scheme only from a configured proxy peer.
+func RequestHTTPS(r *http.Request) bool {
+	if r.TLS != nil {
+		return true
+	}
+	values := r.Header.Values("X-Forwarded-Proto")
+	if len(values) != 1 || !strings.EqualFold(values[0], "https") {
+		return false
+	}
+	peer, err := netip.ParseAddrPort(r.RemoteAddr)
+	if err != nil {
+		return false
+	}
+	for _, cidr := range trustedProxyCIDRs {
+		if netip.MustParsePrefix(cidr).Contains(peer.Addr().Unmap()) {
+			return true
+		}
+	}
+	return false
 }
 
 // IPRateLimiter IP限流器结构体

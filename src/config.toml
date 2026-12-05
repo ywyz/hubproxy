@@ -49,7 +49,7 @@ blackList = [
     "baduser/*"
 ]
 
-# 镜像源和通用 HTTPS 直链共用此白名单。清空数组即可关闭这两种入口。
+# 镜像源和通用 HTTPS 直链共用此静态白名单。管理员单独批准的 WinGet 安装地址仅用于文件下载。
 directLinkWhiteList = [
     # Ubuntu APT：主仓库、安全更新、其他架构
     "archive.ubuntu.com/ubuntu/*",
@@ -104,6 +104,12 @@ maxImages = 10
 [downloadAuth]
 # 本地下载登录账号，用户名和密码都配置后才会启用下载登录；不设默认密码
 # 可通过环境变量 HUBPROXY_DOWNLOAD_USERNAME / HUBPROXY_DOWNLOAD_PASSWORD 覆盖
+username = ""
+password = ""
+
+[adminAuth]
+# 独立管理账户，可管理 WinGet 安装地址并下载大文件。使用与下载账户不同的用户名。
+# HUBPROXY_ADMIN_USERNAME / HUBPROXY_ADMIN_PASSWORD 可覆盖此处；两项均设置后启用。
 username = ""
 password = ""
 

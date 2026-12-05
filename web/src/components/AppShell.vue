@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { RouterLink, useRoute } from 'vue-router'
-import { Container, Github, LogIn, Menu, Rocket, Search, X, Zap } from 'lucide-vue-next'
+import { Container, Github, LogIn, Menu, PackageCheck, Rocket, Search, X, Zap } from 'lucide-vue-next'
 import Button from '@/components/ui/Button.vue'
 import ThemeToggle from '@/components/ThemeToggle.vue'
 
@@ -14,6 +14,7 @@ const links = [
   { to: '/', label: 'GitHub 加速', icon: Rocket },
   { to: '/images', label: '离线镜像', icon: Container },
   { to: '/search', label: '镜像搜索', icon: Search },
+  { to: '/admin/winget', label: 'WinGet 管理', icon: PackageCheck },
 ] as const
 
 const currentPath = computed(() => route.path)
@@ -57,7 +58,7 @@ onMounted(() => {
           <span>HubProxy</span>
         </RouterLink>
 
-        <nav class="hidden items-center gap-1.5 md:flex">
+        <nav class="hidden items-center gap-1.5 lg:flex">
           <RouterLink
             v-for="link in links"
             :key="link.to"
@@ -70,12 +71,12 @@ onMounted(() => {
           </RouterLink>
           <a href="/login" class="inline-flex items-center gap-1.5 rounded-full px-4 py-2 text-[15px] text-muted-foreground hover:bg-accent hover:text-foreground">
             <LogIn class="size-4" />
-            下载账户
+            账户
           </a>
           <ThemeToggle :is-dark="isDark" button-class="ml-1" @toggle="toggleTheme" />
         </nav>
 
-        <div class="flex items-center gap-0.5 md:hidden">
+        <div class="flex items-center gap-0.5 lg:hidden">
           <ThemeToggle :is-dark="isDark" @toggle="toggleTheme" />
           <Button variant="ghost" size="icon" aria-label="菜单" @click="menuOpen = !menuOpen">
             <Transition name="fade" mode="out-in">
@@ -87,7 +88,7 @@ onMounted(() => {
       </div>
 
       <Transition name="menu">
-        <div v-if="menuOpen" class="border-t border-border px-5 py-2 md:hidden">
+        <div v-if="menuOpen" class="border-t border-border px-5 py-2 lg:hidden">
           <div class="flex flex-col gap-1">
             <RouterLink
               v-for="link in links"
@@ -102,7 +103,7 @@ onMounted(() => {
             </RouterLink>
             <a href="/login" class="inline-flex items-center gap-2 rounded-full px-3.5 py-2 text-[15px] text-muted-foreground hover:bg-accent">
               <LogIn class="size-4" />
-              下载账户
+              账户
             </a>
           </div>
         </div>

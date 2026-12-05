@@ -27,9 +27,9 @@ winget upgrade --all --source hubproxy
 
 每次同步覆盖微软社区清单仓库在一个提交中的全部包和历史版本。索引保存安装器信息，WinGet 在下载或安装时才请求对应架构的文件。Microsoft Store 由独立的 `msstore` 源提供。[微软社区清单](https://github.com/microsoft/winget-pkgs) · [WinGet 源命令](https://learn.microsoft.com/zh-cn/windows/package-manager/winget/source)
 
-运行 `winget show` 查看所选安装器的 URL 和 SHA256。GitHub Release、GitHub Raw 和 Hugging Face 的内置下载路径使用仓库访问规则。例如，获准的 jq 安装器会得到形如 `https://github.ywyz.tech/https://github.com/jqlang/jq/releases/download/jq-1.8.2/jq-windows-amd64.exe` 的地址。未匹配内置路径的第三方 HTTPS 文件使用独立的直链白名单和黑名单。获准的地址按原始 URL 原样代理，保留转义和签名参数；同一个包的不同安装器也可能走不同路径。未获放行的地址和可能触发正文改写的脚本保留官方 URL，客户端直接连接上游。安装器启动后自行下载的组件使用安装器自己的网络设置。
+运行 `winget show` 查看所选安装器的 URL 和 SHA256。GitHub Release、GitHub Raw 和 Hugging Face 的内置下载路径使用仓库访问规则。例如，获准的 jq 安装器会得到形如 `https://github.ywyz.tech/https://github.com/jqlang/jq/releases/download/jq-1.8.2/jq-windows-amd64.exe` 的地址。未匹配内置路径的通用 HTTPS 文件可以使用独立的直链白名单和黑名单，也可以由管理员在安装器白名单中保存当前清单的精确 URL 和 SHA256 单独放行；后一种方式无需再添加静态白名单条目，但直链黑名单仍然生效。获准的地址按原始 URL 原样代理，保留转义和签名参数；同一个包的不同安装器也可能走不同路径。未获放行的地址和可能触发正文改写的脚本保留官方 URL，客户端直接连接上游。安装器启动后自行下载的组件使用安装器自己的网络设置。
 
-代理下载沿用实例的匿名大小门槛、重定向规则和 IP 限流。遇到 HTTP 401 或 429 时，查看 HubProxy 请求日志确认是哪项限制生效。WinGet 按清单中的官方哈希验证下载文件。下面的示例把 jq 1.8.2 的 x64 安装器下载到本次新建的随机目录，检查 `winget` 的退出码和目录中恰好一个 `.exe`，再从该文件计算 SHA256 并与官方值比较，不会混入之前的下载。
+代理下载沿用实例的匿名大小门槛、IP 限流，以及通用直链的目标校验和重定向检查。遇到 HTTP 401 或 429 时，查看 HubProxy 请求日志确认是哪项限制生效。WinGet 按清单中的官方哈希验证下载文件。下面的示例把 jq 1.8.2 的 x64 安装器下载到本次新建的随机目录，检查 `winget` 的退出码和目录中恰好一个 `.exe`，再从该文件计算 SHA256 并与官方值比较，不会混入之前的下载。
 
 ```powershell
 $dir = Join-Path $env:TEMP ('jq-1.8.2-' + [guid]::NewGuid().ToString('N'))
@@ -45,6 +45,16 @@ if ($actual -ne $expected) { throw "SHA256 mismatch for $($files[0].FullName): $
 ```
 
 该哈希只适用于 jq 1.8.2 的 Windows x64 安装器，其他版本或架构请以 `winget show` 显示的值为准。HubProxy `v2026.12.4-winget.1` 的公网验收记录见 [WinGet 验收运行](https://github.com/ywyz/hubproxy/actions/runs/47360889112)。
+
+## 管理员安装器白名单
+
+管理员使用独立身份，不与下载账号共用。在服务端设置 `HUBPROXY_ADMIN_USERNAME` 和 `HUBPROXY_ADMIN_PASSWORD`（用户名不能与下载账号相同），重启后通过 HTTPS 打开 `/login` 登录，成功后进入 `/admin/winget`。在页面中按软件名或包 ID 搜索并选择版本，再勾选清单中的安装器；每一行会标出语言、架构、范围和类型。只有符合手动加速条件的通用 HTTPS 文件可以勾选，内置仓库路径仍按仓库访问规则处理。保存后立即生效，并持久化到 `winget.dataDir`，服务重启后仍然保留。
+
+管理员保存的选择只授权清单当前列出的精确 URL 和 SHA256，不按软件名或版本笼统放行。安装器按文件分组，同一 URL+SHA 可能被多个架构或语言共用，勾选一次会覆盖这些行。例如可查看 `ScooterSoftware.BeyondCompare.5` 的 `zh-CN` 条目，或 `GPSoftware.DirectoryOpus` 的 `13.24` 版本。取消勾选并保存即可撤销；若同一文件仍被其他已保存选择引用，它可能继续生效。
+
+仓库规则和直链规则彼此独立。GitHub Release、GitHub Raw、Hugging Face 等内置仓库路径仍只由 `whiteList` / `blackList` 控制，管理员保存的安装器选择不能放行这些仓库路径，也不会改变仓库规则。对于通用 HTTPS 安装器，保存精确 URL 和 SHA256 即可替代 `directLinkWhiteList` 的放行判断，无需再为同一地址添加静态白名单条目；但 `directLinkBlackList` 仍然生效。
+
+通用直链下载仍执行目标校验（仅 HTTPS、无来源凭据、解析到公网地址并固定 TLS 目标）、匿名大小门槛、IP 限流，以及每一跳重定向的重新校验和授权。管理员账号也可用于网页或命令行大文件下载；超过 2 GiB 的配置和客户端用法见 [GitHub 与直链加速](/guides/github-proxy/) 的「大文件下载与 IDM」。
 
 ## 检查目录状态
 

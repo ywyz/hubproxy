@@ -15,6 +15,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"hubproxy/config"
+	"hubproxy/utils"
 )
 
 const (
@@ -22,6 +23,8 @@ const (
 	downloadSessionCookieName = "__Host-hubproxy_download"
 	downloadAuthContextKey    = "downloadAuthenticated"
 	downloadTokenContextKey   = "downloadSessionToken"
+	adminSessionContextKey    = "adminSession"
+	adminEnabledContextKey    = "adminEnabled"
 	downloadSessionTTL        = 24 * time.Hour
 	maxDownloadSessions       = 1024
 	maxLoginFormBytes         = 4 << 10
@@ -37,9 +40,10 @@ var downloadAuthNow = time.Now
 type downloadAuthState struct {
 	username string
 	password string
+	admin    config.DownloadAuthConfig
 
 	mu        sync.Mutex
-	sessions  map[string]time.Time
+	sessions  map[string]loginSession
 	attempts  map[string]*loginAttempt
 	nextSweep time.Time
 }
@@ -49,24 +53,36 @@ type loginAttempt struct {
 	started  time.Time
 }
 
+type loginSession struct {
+	expires time.Time
+	admin   bool
+}
+
 func newDownloadAuthState(authCfg config.DownloadAuthConfig) *downloadAuthState {
 	return &downloadAuthState{
 		username: authCfg.Username,
 		password: authCfg.Password,
-		sessions: make(map[string]time.Time),
+		sessions: make(map[string]loginSession),
 		attempts: make(map[string]*loginAttempt),
 	}
 }
 
 func (s *downloadAuthState) disabled() bool {
-	return s.username == "" || s.password == ""
+	return (s.username == "" || s.password == "") && !s.adminEnabled()
+}
+
+func (s *downloadAuthState) adminEnabled() bool {
+	return s.admin.Username != "" && s.admin.Password != "" && s.admin.Username != s.username
 }
 
 // RegisterDownloadAuth 安装下载登录中间件与登录/登出路由。
 // 中间件只识别身份并清洗本地凭据，不质询请求；大文件由下载处理器调用
 // RequireDownloadLogin 质询，小文件和标准路由保持匿名可用。
-func RegisterDownloadAuth(router *gin.Engine, authCfg config.DownloadAuthConfig) {
+func RegisterDownloadAuth(router *gin.Engine, authCfg config.DownloadAuthConfig, admin ...config.DownloadAuthConfig) {
 	state := newDownloadAuthState(authCfg)
+	if len(admin) != 0 {
+		state.admin = admin[0]
+	}
 	crossOrigin := http.NewCrossOriginProtection()
 	router.Use(state.middleware)
 	router.GET("/login", state.loginPage)
@@ -88,16 +104,21 @@ func crossOriginOnly(protection *http.CrossOriginProtection) gin.HandlerFunc {
 
 func (s *downloadAuthState) middleware(c *gin.Context) {
 	authenticated := false
+	adminSession := false
 	blocked := false
 	if !s.disabled() {
-		if token, ok := downloadCookieValue(c.Request, downloadSessionCookieName); ok && s.validSession(token) {
-			authenticated = true
+		token, _ := downloadCookieValue(c.Request, downloadSessionCookieName)
+		if session, ok := s.session(token); ok {
+			adminSession = session.admin && utils.RequestHTTPS(c.Request)
+			authenticated = !session.admin || adminSession
 		} else {
 			authenticated, blocked = s.validBasicAuth(c)
 		}
 	}
 	c.Set(downloadAuthContextKey, authenticated)
-	if c.Request.URL.Path == "/logout" {
+	c.Set(adminSessionContextKey, adminSession)
+	c.Set(adminEnabledContextKey, s.adminEnabled())
+	if c.Request.Method == http.MethodPost && (c.Request.URL.Path == "/logout" || c.Request.URL.Path == "/login") {
 		if token, ok := downloadCookieValue(c.Request, downloadSessionCookieName); ok {
 			c.Set(downloadTokenContextKey, token)
 		}
@@ -119,7 +140,10 @@ func (s *downloadAuthState) validBasicAuth(c *gin.Context) (authenticated, block
 		return false, false
 	}
 	username, password, ok := basicAuthValue(values[0])
-	if !ok || !digestEqual(username, s.username) {
+	if !ok || !s.localUsername(username) {
+		return false, false
+	}
+	if s.adminEnabled() && digestEqual(username, s.admin.Username) && !utils.RequestHTTPS(c.Request) {
 		return false, false
 	}
 	return s.checkCredentials(c.ClientIP(), username, password)
@@ -129,18 +153,16 @@ func (s *downloadAuthState) scrubLocalCredentials(c *gin.Context) {
 	// Proxy credentials belong to the current hop. The outbound transport
 	// configures its own proxy authentication when required.
 	c.Request.Header.Del("Proxy-Authorization")
-	scrubCookieHeaders(c.Request.Header, downloadSessionCookieName)
-	if s.username == "" {
-		return
-	}
+	scrubCookieHeaders(c.Request.Header, "Cookie", downloadSessionCookieName)
+	scrubCookieHeaders(c.Request.Header, "Cookie2", downloadSessionCookieName)
 	if s.hasLocalAuthorization(c.Request) {
 		c.Request.Header.Del("Authorization")
 	}
 }
 
 // scrubCookieHeaders 按名称移除本地 Cookie，同时保留每一行 Cookie 中的其他项。
-func scrubCookieHeaders(header http.Header, name string) {
-	lines := header.Values("Cookie")
+func scrubCookieHeaders(header http.Header, key, name string) {
+	lines := header.Values(key)
 	if len(lines) == 0 {
 		return
 	}
@@ -150,9 +172,9 @@ func scrubCookieHeaders(header http.Header, name string) {
 			kept = append(kept, filtered)
 		}
 	}
-	header.Del("Cookie")
+	header.Del(key)
 	for _, line := range kept {
-		header.Add("Cookie", line)
+		header.Add(key, line)
 	}
 }
 
@@ -179,12 +201,17 @@ func withoutCookie(line, drop string) string {
 func (s *downloadAuthState) hasLocalAuthorization(r *http.Request) bool {
 	for _, header := range r.Header.Values("Authorization") {
 		for _, value := range strings.Split(header, ",") {
-			if username, _, ok := basicAuthValue(value); ok && digestEqual(username, s.username) {
+			if username, _, ok := basicAuthValue(value); ok && s.localUsername(username) {
 				return true
 			}
 		}
 	}
 	return false
+}
+
+func (s *downloadAuthState) localUsername(username string) bool {
+	return (s.username != "" && digestEqual(username, s.username)) ||
+		(s.admin.Username != "" && digestEqual(username, s.admin.Username))
 }
 
 // Basic credentials use token68 following one or more spaces.
@@ -225,45 +252,42 @@ func digestEqual(a, b string) bool {
 	return subtle.ConstantTimeCompare(sumA[:], sumB[:]) == 1
 }
 
-func (s *downloadAuthState) validSession(token string) bool {
+func (s *downloadAuthState) session(token string) (loginSession, bool) {
 	if token == "" {
-		return false
+		return loginSession{}, false
 	}
 	now := downloadAuthNow()
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	expiresAt, ok := s.sessions[token]
-	if !ok {
-		return false
-	}
-	if !now.Before(expiresAt) {
+	session, ok := s.sessions[token]
+	if !ok || !now.Before(session.expires) {
 		delete(s.sessions, token)
-		return false
+		return loginSession{}, false
 	}
-	return true
+	return session, true
 }
 
-func (s *downloadAuthState) createSession() string {
+func (s *downloadAuthState) createSession(admin bool) string {
 	token := rand.Text()
 	now := downloadAuthNow()
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	for key, expiresAt := range s.sessions {
-		if !now.Before(expiresAt) {
+	for key, session := range s.sessions {
+		if !now.Before(session.expires) {
 			delete(s.sessions, key)
 		}
 	}
 	if len(s.sessions) >= maxDownloadSessions {
 		var oldestKey string
 		var oldest time.Time
-		for key, expiresAt := range s.sessions {
-			if oldestKey == "" || expiresAt.Before(oldest) {
-				oldestKey, oldest = key, expiresAt
+		for key, session := range s.sessions {
+			if oldestKey == "" || session.expires.Before(oldest) {
+				oldestKey, oldest = key, session.expires
 			}
 		}
 		delete(s.sessions, oldestKey)
 	}
-	s.sessions[token] = now.Add(downloadSessionTTL)
+	s.sessions[token] = loginSession{expires: now.Add(downloadSessionTTL), admin: admin}
 	return token
 }
 
@@ -301,7 +325,9 @@ func (s *downloadAuthState) checkCredentials(ip, username, password string) (val
 	}
 	userOK := digestEqual(username, s.username)
 	passwordOK := digestEqual(password, s.password)
-	if userOK && passwordOK {
+	adminUserOK := digestEqual(username, s.admin.Username)
+	adminPassOK := digestEqual(password, s.admin.Password)
+	if (s.username != "" && s.password != "" && userOK && passwordOK) || (s.adminEnabled() && adminUserOK && adminPassOK) {
 		delete(s.attempts, ip)
 		return true, false
 	}
@@ -356,6 +382,11 @@ func (s *downloadAuthState) loginSubmit(c *gin.Context) {
 	}
 	username := c.Request.PostForm.Get("username")
 	password := c.Request.PostForm.Get("password")
+	isAdmin := s.adminEnabled() && digestEqual(username, s.admin.Username)
+	if isAdmin && !utils.RequestHTTPS(c.Request) {
+		s.writeLoginPage(c, http.StatusForbidden, "管理员登录需要 HTTPS。")
+		return
+	}
 	valid, limited := s.checkCredentials(c.ClientIP(), username, password)
 	if limited {
 		s.writeLoginRateLimited(c)
@@ -365,10 +396,15 @@ func (s *downloadAuthState) loginSubmit(c *gin.Context) {
 		s.writeLoginPage(c, http.StatusUnauthorized, "用户名或密码错误。")
 		return
 	}
-	token := s.createSession()
+	s.revokeSession(c.GetString(downloadTokenContextKey))
+	token := s.createSession(isAdmin)
 	c.Header("Cache-Control", "no-store")
 	http.SetCookie(c.Writer, newDownloadSessionCookie(token, int(downloadSessionTTL/time.Second)))
-	c.Redirect(http.StatusSeeOther, "/login")
+	if isAdmin {
+		c.Redirect(http.StatusSeeOther, "/admin/winget")
+	} else {
+		c.Redirect(http.StatusSeeOther, "/login")
+	}
 }
 
 func (s *downloadAuthState) logout(c *gin.Context) {
@@ -400,6 +436,7 @@ func (s *downloadAuthState) writeLoginPage(c *gin.Context, status int, message s
 	_ = downloadLoginPage.Execute(c.Writer, struct {
 		Disabled      bool
 		Authenticated bool
+		Admin         bool
 		Message       string
-	}{s.disabled(), DownloadAuthenticated(c), message})
+	}{s.disabled(), DownloadAuthenticated(c), c.GetBool(adminSessionContextKey), message})
 }
