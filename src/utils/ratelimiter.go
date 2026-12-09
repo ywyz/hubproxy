@@ -5,6 +5,7 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -62,12 +63,65 @@ type IPRateLimiter struct {
 	whitelist        []*net.IPNet
 	blacklist        []*net.IPNet
 	whitelistLimiter *rate.Limiter // 全局共享的白名单限流器
+	updateRequests   *updateRequestMatcher
 }
 
 // rateLimiterEntry 限流器条目
 type rateLimiterEntry struct {
-	limiter    *rate.Limiter
-	lastAccess time.Time
+	limiter       *rate.Limiter
+	updateLimiter *rate.Limiter
+	lastAccess    time.Time
+}
+
+// updateRequestMatcher 识别配置仓库的更新器请求。
+type updateRequestMatcher struct {
+	releases string
+	asset    *regexp.Regexp
+}
+
+func newUpdateRequestMatcher(repository, asset string) *updateRequestMatcher {
+	repository = strings.TrimSpace(repository)
+	asset = strings.TrimSpace(asset)
+	if repository == "" || asset == "" {
+		return nil
+	}
+
+	repo := regexp.QuoteMeta(repository)
+	assetName := regexp.QuoteMeta(asset)
+	return &updateRequestMatcher{
+		releases: "/https://api.github.com/repos/" + repository + "/releases",
+		asset: regexp.MustCompile(`^/https://github\.com/` + repo +
+			`/releases/download/v(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)/` + assetName + `$`),
+	}
+}
+
+// matches 只接受规范、未转义的 GET/HEAD 更新器 URL。
+func (m *updateRequestMatcher) matches(r *http.Request) bool {
+	if m == nil || r == nil || r.URL == nil {
+		return false
+	}
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		return false
+	}
+
+	u := r.URL
+	path := u.EscapedPath()
+	if path == "" || u.RawPath != "" || strings.Contains(path, "%") {
+		return false
+	}
+	if u.Fragment != "" || u.ForceQuery {
+		return false
+	}
+
+	switch {
+	case path == m.releases+"/latest":
+		return u.RawQuery == ""
+	case path == m.releases:
+		return u.RawQuery == "per_page=1"
+	case m.asset.MatchString(path):
+		return u.RawQuery == ""
+	}
+	return false
 }
 
 // InitGlobalLimiter 初始化全局限流器
@@ -116,6 +170,7 @@ func InitGlobalLimiter() *IPRateLimiter {
 		whitelist:        whitelist,
 		blacklist:        blacklist,
 		whitelistLimiter: rate.NewLimiter(rate.Inf, burstSize),
+		updateRequests:   newUpdateRequestMatcher(cfg.RateLimit.UpdateRepository, cfg.RateLimit.UpdateAsset),
 	}
 
 	go limiter.cleanupRoutine()
@@ -128,29 +183,21 @@ func (i *IPRateLimiter) cleanupRoutine() {
 	ticker := time.NewTicker(CleanupInterval)
 	defer ticker.Stop()
 
-	for range ticker.C {
-		now := time.Now()
-		expired := make([]string, 0)
+	for now := range ticker.C {
+		i.cleanup(now)
+	}
+}
 
-		i.mu.RLock()
-		for ip, entry := range i.ips {
-			if now.Sub(entry.lastAccess) > 2*time.Hour {
-				expired = append(expired, ip)
-			}
+func (i *IPRateLimiter) cleanup(now time.Time) {
+	i.mu.Lock()
+	defer i.mu.Unlock()
+	for ip, entry := range i.ips {
+		if now.Sub(entry.lastAccess) > 2*time.Hour {
+			delete(i.ips, ip)
 		}
-		i.mu.RUnlock()
-
-		if len(expired) > 0 || len(i.ips) > MaxIPCacheSize {
-			i.mu.Lock()
-			for _, ip := range expired {
-				delete(i.ips, ip)
-			}
-
-			if len(i.ips) > MaxIPCacheSize {
-				i.ips = make(map[string]*rateLimiterEntry)
-			}
-			i.mu.Unlock()
-		}
+	}
+	if len(i.ips) > MaxIPCacheSize {
+		i.ips = make(map[string]*rateLimiterEntry)
 	}
 }
 
@@ -196,8 +243,14 @@ func isIPInCIDRList(ip string, cidrList []*net.IPNet) bool {
 	return false
 }
 
-// GetLimiter 获取指定IP的限流器
+// GetLimiter 获取指定IP的普通限流器
 func (i *IPRateLimiter) GetLimiter(ip string) (*rate.Limiter, bool) {
+	return i.getLimiter(ip, false)
+}
+
+// getLimiter 获取指定IP的普通或更新器限流器。
+// 每个IP只保留一个条目，更新器限流器在首次使用时惰性创建。
+func (i *IPRateLimiter) getLimiter(ip string, update bool) (*rate.Limiter, bool) {
 	cleanIP := extractIPFromAddress(ip)
 
 	if isIPInCIDRList(cleanIP, i.blacklist) {
@@ -209,39 +262,29 @@ func (i *IPRateLimiter) GetLimiter(ip string) (*rate.Limiter, bool) {
 	}
 
 	normalizedIP := normalizeIPForRateLimit(cleanIP)
-
 	now := time.Now()
 
-	var entry *rateLimiterEntry
-	i.mu.RLock()
-	_, exists := i.ips[normalizedIP]
-	i.mu.RUnlock()
+	i.mu.Lock()
+	defer i.mu.Unlock()
 
-	if exists {
-		i.mu.Lock()
-		if entry, stillExists := i.ips[normalizedIP]; stillExists {
-			entry.lastAccess = now
-			i.mu.Unlock()
-			return entry.limiter, true
+	entry := i.ips[normalizedIP]
+	if entry == nil {
+		entry = &rateLimiterEntry{
+			limiter:    rate.NewLimiter(i.r, i.b),
+			lastAccess: now,
 		}
-		i.mu.Unlock()
+		i.ips[normalizedIP] = entry
+	} else {
+		entry.lastAccess = now
 	}
 
-	i.mu.Lock()
-	if entry, exists := i.ips[normalizedIP]; exists {
-		entry.lastAccess = now
-		i.mu.Unlock()
+	if !update {
 		return entry.limiter, true
 	}
-
-	entry = &rateLimiterEntry{
-		limiter:    rate.NewLimiter(i.r, i.b),
-		lastAccess: now,
+	if entry.updateLimiter == nil {
+		entry.updateLimiter = rate.NewLimiter(i.r, i.b)
 	}
-	i.ips[normalizedIP] = entry
-	i.mu.Unlock()
-
-	return entry.limiter, true
+	return entry.updateLimiter, true
 }
 
 // RateLimitMiddleware 速率限制中间件
@@ -257,7 +300,7 @@ func RateLimitMiddleware(limiter *IPRateLimiter) gin.HandlerFunc {
 
 		cleanIP := extractIPFromAddress(c.ClientIP())
 
-		ipLimiter, allowed := limiter.GetLimiter(cleanIP)
+		ipLimiter, allowed := limiter.getLimiter(cleanIP, limiter.updateRequests.matches(c.Request))
 
 		if !allowed {
 			c.JSON(403, gin.H{

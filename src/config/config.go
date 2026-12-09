@@ -4,12 +4,18 @@ import (
 	"fmt"
 	"net/url"
 	"os"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/pelletier/go-toml/v2"
+)
+
+var (
+	githubOwnerPattern      = regexp.MustCompile(`^[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?$`)
+	githubRepositoryPattern = regexp.MustCompile(`^[A-Za-z0-9._-]{1,100}$`)
 )
 
 // RegistryMapping Registry映射配置
@@ -32,6 +38,13 @@ type WingetConfig struct {
 	SyncInterval string `toml:"syncInterval"`
 }
 
+type RateLimitConfig struct {
+	RequestLimit     int     `toml:"requestLimit"`
+	PeriodHours      float64 `toml:"periodHours"`
+	UpdateRepository string  `toml:"updateRepository"`
+	UpdateAsset      string  `toml:"updateAsset"`
+}
+
 // AppConfig 应用配置结构体
 type AppConfig struct {
 	Server struct {
@@ -42,10 +55,7 @@ type AppConfig struct {
 		EnableFrontend bool   `toml:"enableFrontend"`
 	} `toml:"server"`
 
-	RateLimit struct {
-		RequestLimit int     `toml:"requestLimit"`
-		PeriodHours  float64 `toml:"periodHours"`
-	} `toml:"rateLimit"`
+	RateLimit RateLimitConfig `toml:"rateLimit"`
 
 	Security struct {
 		WhiteList []string `toml:"whiteList"`
@@ -103,10 +113,7 @@ func DefaultConfig() *AppConfig {
 			EnableH2C:      false,
 			EnableFrontend: true,
 		},
-		RateLimit: struct {
-			RequestLimit int     `toml:"requestLimit"`
-			PeriodHours  float64 `toml:"periodHours"`
-		}{
+		RateLimit: RateLimitConfig{
 			RequestLimit: 500,
 			PeriodHours:  3.0,
 		},
@@ -266,9 +273,40 @@ func LoadConfig() error {
 			return fmt.Errorf("管理员和下载账户必须使用不同的用户名")
 		}
 	}
+	if err := validateUpdateRateLimit(cfg); err != nil {
+		return err
+	}
 	setConfig(cfg)
 
 	return nil
+}
+
+func validateUpdateRateLimit(cfg *AppConfig) error {
+	cfg.RateLimit.UpdateRepository = strings.TrimSpace(cfg.RateLimit.UpdateRepository)
+	cfg.RateLimit.UpdateAsset = strings.TrimSpace(cfg.RateLimit.UpdateAsset)
+
+	repository := cfg.RateLimit.UpdateRepository
+	asset := cfg.RateLimit.UpdateAsset
+	if repository == "" && asset == "" {
+		return nil
+	}
+	if repository == "" || asset == "" {
+		return fmt.Errorf("rateLimit.updateRepository and rateLimit.updateAsset must both be set or both be empty")
+	}
+
+	parts := strings.Split(repository, "/")
+	if len(parts) != 2 || !githubOwnerPattern.MatchString(parts[0]) || strings.Contains(parts[0], "--") ||
+		!githubRepositoryPattern.MatchString(parts[1]) || parts[1] == "." || parts[1] == ".." {
+		return fmt.Errorf("rateLimit.updateRepository must be a valid GitHub OWNER/REPO")
+	}
+	if !validUpdateAsset(asset) {
+		return fmt.Errorf("rateLimit.updateAsset must be a single release asset file name without escapes or query characters")
+	}
+	return nil
+}
+
+func validUpdateAsset(asset string) bool {
+	return asset != "" && asset != "." && asset != ".." && url.PathEscape(asset) == asset
 }
 
 // overrideFromEnv 从环境变量覆盖配置

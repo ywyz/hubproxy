@@ -75,3 +75,63 @@ proxy = "socks5://127.0.0.1:1080"
 		t.Fatal("a username containing the HTTP Basic separator cannot be used by download clients")
 	}
 }
+
+func TestDefaultRateLimitUpdateConfigIsDisabled(t *testing.T) {
+	cfg := DefaultConfig()
+	if cfg.RateLimit.UpdateRepository != "" || cfg.RateLimit.UpdateAsset != "" {
+		t.Fatalf("default update limiter config = %q/%q, want empty", cfg.RateLimit.UpdateRepository, cfg.RateLimit.UpdateAsset)
+	}
+}
+
+func loadConfigForRateLimitTest(t *testing.T, body string) error {
+	t.Helper()
+
+	path := filepath.Join(t.TempDir(), "config.toml")
+	if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("CONFIG_PATH", path)
+	return LoadConfig()
+}
+
+func TestLoadConfigRateLimitUpdateValidation(t *testing.T) {
+	if err := loadConfigForRateLimitTest(t, `
+[rateLimit]
+updateRepository = "acme/tool"
+updateAsset = "tool.exe"
+`); err != nil {
+		t.Fatalf("valid update limiter config rejected: %v", err)
+	}
+	cfg := GetConfig()
+	if cfg.RateLimit.UpdateRepository != "acme/tool" || cfg.RateLimit.UpdateAsset != "tool.exe" {
+		t.Fatalf("update limiter config = %q/%q", cfg.RateLimit.UpdateRepository, cfg.RateLimit.UpdateAsset)
+	}
+
+	invalid := []struct {
+		name string
+		body string
+	}{
+		{"repository only", "[rateLimit]\nupdateRepository = \"acme/tool\"\n"},
+		{"asset only", "[rateLimit]\nupdateAsset = \"tool.exe\"\n"},
+		{"missing owner", "[rateLimit]\nupdateRepository = \"tool\"\nupdateAsset = \"tool.exe\"\n"},
+		{"extra repository segment", "[rateLimit]\nupdateRepository = \"acme/tool/extra\"\nupdateAsset = \"tool.exe\"\n"},
+		{"empty repository segment", "[rateLimit]\nupdateRepository = \"acme//tool\"\nupdateAsset = \"tool.exe\"\n"},
+		{"empty owner", "[rateLimit]\nupdateRepository = \"/tool\"\nupdateAsset = \"tool.exe\"\n"},
+		{"empty repository", "[rateLimit]\nupdateRepository = \"acme/\"\nupdateAsset = \"tool.exe\"\n"},
+		{"invalid owner", "[rateLimit]\nupdateRepository = \"-acme/tool\"\nupdateAsset = \"tool.exe\"\n"},
+		{"dot repository", "[rateLimit]\nupdateRepository = \"acme/..\"\nupdateAsset = \"tool.exe\"\n"},
+		{"asset path", "[rateLimit]\nupdateRepository = \"acme/tool\"\nupdateAsset = \"bin/tool.exe\"\n"},
+		{"dot asset", "[rateLimit]\nupdateRepository = \"acme/tool\"\nupdateAsset = \"..\"\n"},
+		{"escaped asset", "[rateLimit]\nupdateRepository = \"acme/tool\"\nupdateAsset = \"tool%2Eexe\"\n"},
+		{"asset query", "[rateLimit]\nupdateRepository = \"acme/tool\"\nupdateAsset = \"tool.exe?download=1\"\n"},
+		{"asset requiring path escaping", "[rateLimit]\nupdateRepository = \"acme/tool\"\nupdateAsset = \"tool{v1}.exe\"\n"},
+		{"asset space", "[rateLimit]\nupdateRepository = \"acme/tool\"\nupdateAsset = \"tool exe\"\n"},
+	}
+	for _, tc := range invalid {
+		t.Run(tc.name, func(t *testing.T) {
+			if err := loadConfigForRateLimitTest(t, tc.body); err == nil {
+				t.Fatal("invalid update limiter config was accepted")
+			}
+		})
+	}
+}
