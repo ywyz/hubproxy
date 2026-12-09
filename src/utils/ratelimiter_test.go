@@ -321,8 +321,10 @@ func TestCleanupPreservesRefreshedUpdateQuota(t *testing.T) {
 	}
 	_, _ = limiter.GetLimiter(expired)
 	old := time.Now().Add(-3 * time.Hour)
+	limiter.mu.Lock()
 	limiter.ips[active].lastAccess = old
 	limiter.ips[expired].lastAccess = old
+	limiter.mu.Unlock()
 	// An ordinary request from the same IP refreshes the single shared cache entry.
 	_, _ = limiter.GetLimiter(active)
 	limiter.cleanup(time.Now())
@@ -330,7 +332,10 @@ func TestCleanupPreservesRefreshedUpdateQuota(t *testing.T) {
 	if current != original || current.Allow() {
 		t.Fatal("cleanup reset the active IP's spent update quota")
 	}
-	if _, found := limiter.ips[expired]; found {
+	limiter.mu.RLock()
+	_, found := limiter.ips[expired]
+	limiter.mu.RUnlock()
+	if found {
 		t.Fatal("inactive IP was not removed")
 	}
 }
