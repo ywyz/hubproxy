@@ -43,6 +43,10 @@ On a self-hosted instance, set `publicBase` to your own HTTPS origin, e.g. `http
 |-----|------|---------|-------------|
 | `requestLimit` | int | `500` | Requests per IP per period |
 | `periodHours` | float | `3.0` | Rate limit period (hours) |
+| `updateRepository` | string | `""` | GitHub repository with a dedicated update quota, in `OWNER/REPO` format |
+| `updateAsset` | string | `""` | Installer filename in that repository, such as `Setup.exe` |
+
+Set both fields to give each IP a separate update quota with the same capacity and refill rate as the general quota. It covers GET and HEAD requests to the canonical HTTPS URLs for the latest release, the single-entry release list (`?per_page=1`), and the named installer under a `vMAJOR.MINOR.PATCH` tag. Each download range counts as one request. WinGet and other traffic use the general quota. Leave both fields empty to share one quota across these requests.
 
 IPv4 uses full addresses; IPv6 uses `/64` prefixes. Only frontend static routes (`/`, `/images`, `/search`, `/favicon.ico`, `/assets/*`) are exempt; `/ready`, API, and proxy requests all count.
 

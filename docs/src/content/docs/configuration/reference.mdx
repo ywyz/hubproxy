@@ -43,6 +43,10 @@ description: HubProxy 配置文件完整参考。
 |----|------|--------|------|
 | `requestLimit` | int | `500` | 每 IP 每周期允许请求数 |
 | `periodHours` | float | `3.0` | 限流周期（小时） |
+| `updateRepository` | string | `""` | 使用独立更新配额的 GitHub 仓库，格式为 `OWNER/REPO` |
+| `updateAsset` | string | `""` | 该仓库的安装包文件名，例如 `Setup.exe` |
+
+同时填写两个字段后，每个 IP 有独立的更新配额，容量和补充速度均由 `requestLimit` 和 `periodHours` 决定。查询该仓库的最新发布、查询单条发布列表（`?per_page=1`），以及下载 `v主版本.次版本.修订号` 标签中的指定安装包时，规范 HTTPS 地址上的 GET 和 HEAD 请求使用更新配额。每个下载分段计一次。WinGet 等其他请求继续使用通用配额。两个字段留空时，所有这些请求共用通用配额。
 
 IPv4 按完整 IP 计数，IPv6 按 `/64` 网段计数。仅前端静态路由（`/`、`/images`、`/search`、`/favicon.ico`、`/assets/*`）不计入限流；`/ready`、API 与代理请求均会计入。
 
