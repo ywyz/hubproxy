@@ -29,7 +29,9 @@ winget upgrade --all --source hubproxy
 
 运行 `winget show` 查看所选安装器的 URL 和 SHA256。GitHub Release、GitHub Raw 和 Hugging Face 的内置下载路径使用仓库访问规则。例如，获准的 jq 安装器会得到形如 `https://github.ywyz.tech/https://github.com/jqlang/jq/releases/download/jq-1.8.2/jq-windows-amd64.exe` 的地址。未匹配内置路径的通用 HTTPS 文件可以使用独立的直链白名单和黑名单，也可以由管理员在安装器白名单中保存当前清单的精确 URL 和 SHA256 单独放行；后一种方式无需再添加静态白名单条目，但直链黑名单仍然生效。获准的地址按原始 URL 原样代理，保留转义和签名参数；同一个包的不同安装器也可能走不同路径。未获放行的地址和可能触发正文改写的脚本保留官方 URL，客户端直接连接上游。安装器启动后自行下载的组件使用安装器自己的网络设置。
 
-代理下载沿用实例的匿名大小门槛、IP 限流，以及通用直链的目标校验和重定向检查。遇到 HTTP 401 或 429 时，查看 HubProxy 请求日志确认是哪项限制生效。WinGet 按清单中的官方哈希验证下载文件。下面的示例把 jq 1.8.2 的 x64 安装器下载到本次新建的随机目录，检查 `winget` 的退出码和目录中恰好一个 `.exe`，再从该文件计算 SHA256 并与官方值比较，不会混入之前的下载。
+代理下载沿用实例的匿名大小门槛、IP 限流，以及通用直链的目标校验和重定向检查。遇到 HTTP 401 或 429 时，查看 HubProxy 请求日志确认是哪项限制生效。每个分片请求都会消耗一次额度。如果批量查询更新后下载频繁触发 429，管理员可以[分别设置查询和下载额度](../../configuration/reference/#ratelimit)。
+
+WinGet 按清单中的官方哈希验证下载文件。下面的示例把 jq 1.8.2 的 x64 安装器下载到本次新建的随机目录，检查 `winget` 的退出码和目录中恰好一个 `.exe`，再从该文件计算 SHA256 并与官方值比较，不会混入之前的下载。
 
 ```powershell
 $dir = Join-Path $env:TEMP ('jq-1.8.2-' + [guid]::NewGuid().ToString('N'))

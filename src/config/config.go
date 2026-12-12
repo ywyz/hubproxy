@@ -2,6 +2,7 @@ package config
 
 import (
 	"fmt"
+	"math"
 	"net/url"
 	"os"
 	"regexp"
@@ -39,10 +40,12 @@ type WingetConfig struct {
 }
 
 type RateLimitConfig struct {
-	RequestLimit     int     `toml:"requestLimit"`
-	PeriodHours      float64 `toml:"periodHours"`
-	UpdateRepository string  `toml:"updateRepository"`
-	UpdateAsset      string  `toml:"updateAsset"`
+	RequestLimit        int     `toml:"requestLimit"`
+	PeriodHours         float64 `toml:"periodHours"`
+	WingetQueryLimit    int     `toml:"wingetQueryLimit"`
+	WingetDownloadLimit int     `toml:"wingetDownloadLimit"`
+	UpdateRepository    string  `toml:"updateRepository"`
+	UpdateAsset         string  `toml:"updateAsset"`
 }
 
 // AppConfig 应用配置结构体
@@ -273,7 +276,7 @@ func LoadConfig() error {
 			return fmt.Errorf("管理员和下载账户必须使用不同的用户名")
 		}
 	}
-	if err := validateUpdateRateLimit(cfg); err != nil {
+	if err := validateRateLimit(cfg); err != nil {
 		return err
 	}
 	setConfig(cfg)
@@ -281,7 +284,20 @@ func LoadConfig() error {
 	return nil
 }
 
-func validateUpdateRateLimit(cfg *AppConfig) error {
+func validateRateLimit(cfg *AppConfig) error {
+	if cfg.RateLimit.WingetQueryLimit < 0 {
+		return fmt.Errorf("rateLimit.wingetQueryLimit must be non-negative")
+	}
+	if cfg.RateLimit.WingetDownloadLimit < 0 {
+		return fmt.Errorf("rateLimit.wingetDownloadLimit must be non-negative")
+	}
+	if cfg.RateLimit.WingetQueryLimit > 0 || cfg.RateLimit.WingetDownloadLimit > 0 {
+		hours := cfg.RateLimit.PeriodHours
+		if hours <= 0 || math.IsNaN(hours) || math.IsInf(hours, 0) {
+			return fmt.Errorf("rateLimit.periodHours must be finite and positive for WinGet quotas")
+		}
+	}
+
 	cfg.RateLimit.UpdateRepository = strings.TrimSpace(cfg.RateLimit.UpdateRepository)
 	cfg.RateLimit.UpdateAsset = strings.TrimSpace(cfg.RateLimit.UpdateAsset)
 

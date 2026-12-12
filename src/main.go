@@ -118,7 +118,16 @@ func buildRouter(cfg *config.AppConfig, catalog *winget.Catalog, selections *win
 		c.Next()
 	})
 
-	router.Use(utils.RateLimitMiddleware(globalLimiter))
+	var installers *installerQuotaCache
+	var isInstaller func(*http.Request) bool
+	if catalog != nil {
+		if cfg.RateLimit.WingetDownloadLimit > 0 {
+			installers = newInstallerQuotaCache(8192, 24*time.Hour)
+		}
+		// A nil cache still allows an independent REST query quota.
+		isInstaller = installers.matches
+	}
+	router.Use(utils.RateLimitMiddlewareWithWinget(globalLimiter, isInstaller))
 
 	handlers.RegisterDownloadAuth(router, cfg.DownloadAuth, cfg.AdminAuth)
 	var approved func(string, string) bool
@@ -128,7 +137,11 @@ func buildRouter(cfg *config.AppConfig, catalog *winget.Catalog, selections *win
 	}
 	if catalog != nil {
 		winget.RegisterWithInstallerHash(router.Group("/winget"), catalog, func(raw, sha string) string {
-			return handlers.WingetInstallerURLForHash(cfg.Winget.PublicBase, raw, sha, approved)
+			proxied := handlers.WingetInstallerURLForHash(cfg.Winget.PublicBase, raw, sha, approved)
+			if installers != nil && proxied != raw {
+				installers.remember("/" + raw)
+			}
+			return proxied
 		})
 	}
 	admin := router.Group("/api/admin/winget", handlers.AdminOnly, handlers.AdminMutationGuard)
@@ -186,6 +199,10 @@ func main() {
 	fmt.Printf("HubProxy 启动成功\n")
 	fmt.Printf("监听地址: %s:%d\n", cfg.Server.Host, cfg.Server.Port)
 	fmt.Printf("限流配置: %d请求/%g小时\n", cfg.RateLimit.RequestLimit, cfg.RateLimit.PeriodHours)
+	if catalog != nil {
+		fmt.Printf("WinGet 独立额度（0 表示共用普通额度）: 查询 %d，下载 %d，每 %g 小时\n",
+			cfg.RateLimit.WingetQueryLimit, cfg.RateLimit.WingetDownloadLimit, cfg.RateLimit.PeriodHours)
+	}
 	if cfg.Server.EnableH2C {
 		fmt.Printf("H2c: 已启用\n")
 	}

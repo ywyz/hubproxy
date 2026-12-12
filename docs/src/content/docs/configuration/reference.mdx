@@ -43,10 +43,25 @@ description: HubProxy 配置文件完整参考。
 |----|------|--------|------|
 | `requestLimit` | int | `500` | 每 IP 每周期允许请求数 |
 | `periodHours` | float | `3.0` | 限流周期（小时） |
+| `wingetQueryLimit` | int | `0` | 每 IP 的 WinGet 查询额度，设为 `0` 时使用通用额度 |
+| `wingetDownloadLimit` | int | `0` | 每 IP 的 WinGet 安装包下载额度，设为 `0` 时使用通用额度 |
 | `updateRepository` | string | `""` | 使用独立更新配额的 GitHub 仓库，格式为 `OWNER/REPO` |
 | `updateAsset` | string | `""` | 该仓库的安装包文件名，例如 `Setup.exe` |
 
-同时填写两个字段后，每个 IP 有独立的更新配额，容量和补充速度均由 `requestLimit` 和 `periodHours` 决定。查询该仓库的最新发布、查询单条发布列表（`?per_page=1`），以及下载 `v主版本.次版本.修订号` 标签中的指定安装包时，规范 HTTPS 地址上的 GET 和 HEAD 请求使用更新配额。每个下载分段计一次。WinGet 等其他请求继续使用通用配额。两个字段留空时，所有这些请求共用通用配额。
+**WinGet** 的两项额度可单独启用。设置为正整数后，各自按 `periodHours` 持续补充。例如，以下配置允许同一 IP 批量查询软件更新，再分片下载安装包，两个操作各有独立额度。
+
+```toml
+[rateLimit]
+requestLimit = 500
+periodHours = 3.0
+wingetQueryLimit = 2000
+wingetDownloadLimit = 5000
+```
+
+- 查询额度适用于 `GET /winget/information`、`POST /winget/manifestSearch` 和 `GET /winget/packageManifests/:id`。
+- 下载额度适用于与本实例最近在 WinGet 清单中改写的安装包 URL 完全匹配的 GET 和 HEAD 请求。每个分片请求计一次。实例在内存中保存有限数量的匹配记录。重启或记录被淘汰后，需重新请求清单才能恢复匹配，期间使用通用额度。下载授权规则保持不变。
+
+**更新器** 需同时设置 `updateRepository` 和 `updateAsset`。每个 IP 的更新额度与通用额度有相同的容量和补充速度，且优先于 WinGet 下载额度。查询该仓库的最新发布、查询单条发布列表（`?per_page=1`），以及下载 `v主版本.次版本.修订号` 标签中的指定安装包时，规范 HTTPS 地址上的 GET 和 HEAD 请求使用更新额度。两个字段留空时，关闭独立更新额度。
 
 IPv4 按完整 IP 计数，IPv6 按 `/64` 网段计数。仅前端静态路由（`/`、`/images`、`/search`、`/favicon.ico`、`/assets/*`）不计入限流；`/ready`、API 与代理请求均会计入。
 

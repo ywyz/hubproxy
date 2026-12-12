@@ -20,6 +20,10 @@ syncInterval = "24h"
 requestLimit = 500
 # 限流周期（小时）
 periodHours = 3.0
+# WinGet 查询和安装包下载可分别设置每 IP 的独立额度，共用上述周期。
+# 0 表示沿用通用额度。示例值为查询 2000、下载 5000，每个分片请求计一次。
+wingetQueryLimit = 0
+wingetDownloadLimit = 0
 # 更新器专用限流（可选）：同时填写仓库 OWNER/REPO 和发布资产文件名后启用。
 # 启用后，更新器的版本查询与资产下载使用独立配额，不影响普通请求。
 updateRepository = ""

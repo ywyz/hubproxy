@@ -94,6 +94,50 @@ func loadConfigForRateLimitTest(t *testing.T, body string) error {
 	return LoadConfig()
 }
 
+func TestLoadConfigWingetRateLimits(t *testing.T) {
+	t.Setenv("RATE_PERIOD_HOURS", "")
+	t.Setenv("RATE_LIMIT", "")
+	for _, tc := range []struct {
+		name     string
+		settings string
+		query    int
+		download int
+	}{
+		{"omitted", "", 0, 0},
+		{"disabled", "wingetQueryLimit = 0\nwingetDownloadLimit = 0", 0, 0},
+		{"queries only", "wingetQueryLimit = 2000", 2000, 0},
+		{"downloads only", "wingetDownloadLimit = 5000", 0, 5000},
+		{"both", "wingetQueryLimit = 2000\nwingetDownloadLimit = 5000", 2000, 5000},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if err := loadConfigForRateLimitTest(t, "[rateLimit]\n"+tc.settings); err != nil {
+				t.Fatal(err)
+			}
+			got := GetConfig().RateLimit
+			if got.WingetQueryLimit != tc.query || got.WingetDownloadLimit != tc.download ||
+				got.RequestLimit != 500 || got.PeriodHours != 3 {
+				t.Fatalf("unexpected rate limits: %+v", got)
+			}
+		})
+	}
+}
+
+func TestLoadConfigRejectsInvalidWingetRateLimits(t *testing.T) {
+	t.Setenv("RATE_PERIOD_HOURS", "")
+	for _, settings := range []string{
+		"wingetQueryLimit = -1",
+		"wingetDownloadLimit = -1",
+		"wingetDownloadLimit = 1\nperiodHours = 0.0",
+		"wingetQueryLimit = 1\nperiodHours = -1.0",
+		"wingetQueryLimit = 1\nperiodHours = nan",
+		"wingetDownloadLimit = 1\nperiodHours = inf",
+	} {
+		if err := loadConfigForRateLimitTest(t, "[rateLimit]\n"+settings); err == nil {
+			t.Errorf("invalid rate limits accepted: %q", settings)
+		}
+	}
+}
+
 func TestLoadConfigRateLimitUpdateValidation(t *testing.T) {
 	if err := loadConfigForRateLimitTest(t, `
 [rateLimit]

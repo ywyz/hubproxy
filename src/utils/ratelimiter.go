@@ -54,12 +54,22 @@ func RequestHTTPS(r *http.Request) bool {
 	return false
 }
 
+type quotaKind int
+
+const (
+	ordinaryQuota quotaKind = iota
+	updateQuota
+	wingetQueryQuota
+	wingetDownloadQuota
+	quotaCount
+)
+
 // IPRateLimiter IP限流器结构体
 type IPRateLimiter struct {
 	ips              map[string]*rateLimiterEntry
 	mu               *sync.RWMutex
-	r                rate.Limit
-	b                int
+	burst            [quotaCount]int
+	periodSeconds    float64
 	whitelist        []*net.IPNet
 	blacklist        []*net.IPNet
 	whitelistLimiter *rate.Limiter // 全局共享的白名单限流器
@@ -68,9 +78,8 @@ type IPRateLimiter struct {
 
 // rateLimiterEntry 限流器条目
 type rateLimiterEntry struct {
-	limiter       *rate.Limiter
-	updateLimiter *rate.Limiter
-	lastAccess    time.Time
+	buckets    [quotaCount]*rate.Limiter
+	lastAccess time.Time
 }
 
 // updateRequestMatcher 识别配置仓库的更新器请求。
@@ -158,18 +167,19 @@ func InitGlobalLimiter() *IPRateLimiter {
 		}
 	}
 
-	ratePerSecond := rate.Limit(float64(cfg.RateLimit.RequestLimit) / (cfg.RateLimit.PeriodHours * 3600))
-
-	burstSize := cfg.RateLimit.RequestLimit
-
 	limiter := &IPRateLimiter{
-		ips:              make(map[string]*rateLimiterEntry),
-		mu:               &sync.RWMutex{},
-		r:                ratePerSecond,
-		b:                burstSize,
+		ips: make(map[string]*rateLimiterEntry),
+		mu:  &sync.RWMutex{},
+		burst: [quotaCount]int{
+			ordinaryQuota:       cfg.RateLimit.RequestLimit,
+			updateQuota:         cfg.RateLimit.RequestLimit,
+			wingetQueryQuota:    cfg.RateLimit.WingetQueryLimit,
+			wingetDownloadQuota: cfg.RateLimit.WingetDownloadLimit,
+		},
+		periodSeconds:    cfg.RateLimit.PeriodHours * 3600,
 		whitelist:        whitelist,
 		blacklist:        blacklist,
-		whitelistLimiter: rate.NewLimiter(rate.Inf, burstSize),
+		whitelistLimiter: rate.NewLimiter(rate.Inf, cfg.RateLimit.RequestLimit),
 		updateRequests:   newUpdateRequestMatcher(cfg.RateLimit.UpdateRepository, cfg.RateLimit.UpdateAsset),
 	}
 
@@ -245,12 +255,11 @@ func isIPInCIDRList(ip string, cidrList []*net.IPNet) bool {
 
 // GetLimiter 获取指定IP的普通限流器
 func (i *IPRateLimiter) GetLimiter(ip string) (*rate.Limiter, bool) {
-	return i.getLimiter(ip, false)
+	return i.getLimiter(ip, ordinaryQuota)
 }
 
-// getLimiter 获取指定IP的普通或更新器限流器。
-// 每个IP只保留一个条目，更新器限流器在首次使用时惰性创建。
-func (i *IPRateLimiter) getLimiter(ip string, update bool) (*rate.Limiter, bool) {
+// 每个 IP 只保留一个条目，各类额度按需创建并一起过期。
+func (i *IPRateLimiter) getLimiter(ip string, kind quotaKind) (*rate.Limiter, bool) {
 	cleanIP := extractIPFromAddress(ip)
 
 	if isIPInCIDRList(cleanIP, i.blacklist) {
@@ -269,26 +278,57 @@ func (i *IPRateLimiter) getLimiter(ip string, update bool) (*rate.Limiter, bool)
 
 	entry := i.ips[normalizedIP]
 	if entry == nil {
-		entry = &rateLimiterEntry{
-			limiter:    rate.NewLimiter(i.r, i.b),
-			lastAccess: now,
-		}
+		entry = &rateLimiterEntry{}
 		i.ips[normalizedIP] = entry
-	} else {
-		entry.lastAccess = now
 	}
+	entry.lastAccess = now
 
-	if !update {
-		return entry.limiter, true
+	if entry.buckets[kind] == nil {
+		burst := i.burst[kind]
+		entry.buckets[kind] = rate.NewLimiter(rate.Limit(float64(burst)/i.periodSeconds), burst)
 	}
-	if entry.updateLimiter == nil {
-		entry.updateLimiter = rate.NewLimiter(i.r, i.b)
+	return entry.buckets[kind], true
+}
+
+// 只匹配已注册的 WinGet REST 路由。保留包名中的合法转义（例如 %2B）。
+func isWingetQuery(c *gin.Context) bool {
+	r := c.Request
+	switch c.FullPath() {
+	case "/winget/information":
+		return r.Method == http.MethodGet && r.URL.EscapedPath() == c.FullPath()
+	case "/winget/manifestSearch":
+		return r.Method == http.MethodPost && r.URL.EscapedPath() == c.FullPath()
+	case "/winget/packageManifests/:id":
+		id := c.Param("id")
+		return r.Method == http.MethodGet && strings.HasPrefix(r.URL.EscapedPath(), "/winget/packageManifests/") &&
+			id != "" && id != "." && id != ".." && !strings.ContainsAny(id, "/\\")
 	}
-	return entry.updateLimiter, true
+	return false
+}
+
+func (i *IPRateLimiter) requestQuota(c *gin.Context, isInstaller func(*http.Request) bool) quotaKind {
+	r := c.Request
+	if i.updateRequests.matches(r) {
+		return updateQuota
+	}
+	if isInstaller != nil {
+		if i.burst[wingetQueryQuota] > 0 && isWingetQuery(c) {
+			return wingetQueryQuota
+		}
+		if i.burst[wingetDownloadQuota] > 0 && (r.Method == http.MethodGet || r.Method == http.MethodHead) && isInstaller(r) {
+			return wingetDownloadQuota
+		}
+	}
+	return ordinaryQuota
 }
 
 // RateLimitMiddleware 速率限制中间件
 func RateLimitMiddleware(limiter *IPRateLimiter) gin.HandlerFunc {
+	return RateLimitMiddlewareWithWinget(limiter, nil)
+}
+
+// RateLimitMiddlewareWithWinget 为启用 WinGet 的路由器区分查询和已识别的安装包下载。
+func RateLimitMiddlewareWithWinget(limiter *IPRateLimiter, isInstaller func(*http.Request) bool) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		path := c.Request.URL.Path
 		if path == "/" || path == "/images" || path == "/search" ||
@@ -300,7 +340,7 @@ func RateLimitMiddleware(limiter *IPRateLimiter) gin.HandlerFunc {
 
 		cleanIP := extractIPFromAddress(c.ClientIP())
 
-		ipLimiter, allowed := limiter.getLimiter(cleanIP, limiter.updateRequests.matches(c.Request))
+		ipLimiter, allowed := limiter.getLimiter(cleanIP, limiter.requestQuota(c, isInstaller))
 
 		if !allowed {
 			c.JSON(403, gin.H{
