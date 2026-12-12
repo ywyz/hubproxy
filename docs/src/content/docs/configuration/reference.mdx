@@ -47,6 +47,7 @@ description: HubProxy 配置文件完整参考。
 | `wingetDownloadLimit` | int | `0` | 每 IP 的 WinGet 安装包下载额度，设为 `0` 时使用通用额度 |
 | `updateRepository` | string | `""` | 使用独立更新配额的 GitHub 仓库，格式为 `OWNER/REPO` |
 | `updateAsset` | string | `""` | 该仓库的安装包文件名，例如 `Setup.exe` |
+| `updaters` | array | [] | 额外更新仓库，每个仓库按 IP 独立计数 |
 
 **WinGet** 的两项额度可单独启用。设置为正整数后，各自按 `periodHours` 持续补充。例如，以下配置允许同一 IP 批量查询软件更新，再分片下载安装包，两个操作各有独立额度。
 
@@ -62,6 +63,12 @@ wingetDownloadLimit = 5000
 - 下载额度适用于与本实例最近在 WinGet 清单中改写的安装包 URL 完全匹配的 GET 和 HEAD 请求。每个分片请求计一次。实例在内存中保存有限数量的匹配记录。重启或记录被淘汰后，需重新请求清单才能恢复匹配，期间使用通用额度。下载授权规则保持不变。
 
 **更新器** 需同时设置 `updateRepository` 和 `updateAsset`。每个 IP 的更新额度与通用额度有相同的容量和补充速度，且优先于 WinGet 下载额度。查询该仓库的最新发布、查询单条发布列表（`?per_page=1`），以及下载 `v主版本.次版本.修订号` 标签中的指定安装包时，规范 HTTPS 地址上的 GET 和 HEAD 请求使用更新额度。两个字段留空时，关闭独立更新额度。
+
+在 [rateLimit] 下添加以下数组，每个应用写一项。每个仓库按 requestLimit 和 periodHours 独立计数。列出的文件共用本仓库额度，支持 latest/download、带版本号的正式版和预览版、GET、HEAD 和分片请求。版本 API 查询规则同上。仓库名不能与旧配置或其他条目重复。
+
+```toml
+updaters = [{ repository = "owner/app", assets = ["update.json", "setup.exe"] }]
+```
 
 IPv4 按完整 IP 计数，IPv6 按 `/64` 网段计数。仅前端静态路由（`/`、`/images`、`/search`、`/favicon.ico`、`/assets/*`）不计入限流；`/ready`、API 与代理请求均会计入。
 

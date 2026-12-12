@@ -28,6 +28,8 @@ wingetDownloadLimit = 0
 # 启用后，更新器的版本查询与资产下载使用独立配额，不影响普通请求。
 updateRepository = ""
 updateAsset = ""
+# 可同时配置多个更新器，每个仓库独享 requestLimit，各文件共用该仓库的额度。
+# updaters = [{ repository = "owner/app", assets = ["update.json", "setup.exe"] }]
 
 [security]
 # IP白名单，支持单个IP或IP段

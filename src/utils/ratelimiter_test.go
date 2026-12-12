@@ -468,3 +468,32 @@ blackList = ["203.0.113.31"]
 		}
 	}
 }
+
+func TestSeparateUpdaterRepositories(t *testing.T) {
+	router := newRateLimitTestRouter(newRateLimitTestLimiter(t, updateRateLimitTestConfig(2)+`
+updaters = [
+  { repository = "ywyz/nextcloud-windows-widget", assets = ["update-win-x64.json", "update-win-x64.json.p7s", "NextcloudWidget-win-x64.exe"] },
+  { repository = "ywyz/kindergarten-manager-next", assets = ["update-manifest-windows-x64.json", "KindergartenManager-windows-x64.zip", "KGNext-Windows-x64-Setup.exe", "KGNext-Windows-x64-Preview-Setup.exe"] }
+]
+`))
+	const nc = "/https://github.com/ywyz/nextcloud-windows-widget/releases/"
+	const kg = "/https://github.com/ywyz/kindergarten-manager-next/releases/"
+	latest, _, invoice := rateLimitTestURLs()
+	for _, tc := range []struct {
+		path string
+		want int
+	}{
+		{"/ordinary", 204}, {"/ordinary", 204}, {nc + "download/v1.0.0/not-listed.exe", 429},
+		{kg + "download/v1.0.3/KindergartenManager-windows-x64.zip?extra", 429},
+		{nc + "latest/download/update-win-x64.json", 204}, {nc + "download/v0.2.4/update-win-x64.json.p7s", 204}, {nc + "download/v0.2.4/NextcloudWidget-win-x64.exe", 429},
+		{kg + "download/v1.0.4-test.20261212v1/update-manifest-windows-x64.json", 204}, {kg + "download/v1.0.3/KindergartenManager-windows-x64.zip", 204}, {kg + "download/v1.0.3/KGNext-Windows-x64-Setup.exe", 429},
+		{latest, 204}, {invoice, 204}, {invoice, 429},
+	} {
+		if got := serveRateLimitTestRequest(router, "GET", tc.path, "203.0.113.45", nil).Code; got != tc.want {
+			t.Fatalf("%s got %d want %d", tc.path, got, tc.want)
+		}
+	}
+	if got := serveRateLimitTestRequest(router, "HEAD", invoice, "203.0.113.46", nil).Code; got != 204 {
+		t.Fatal(got)
+	}
+}

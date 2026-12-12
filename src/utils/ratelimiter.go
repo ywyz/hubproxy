@@ -61,24 +61,25 @@ const (
 	updateQuota
 	wingetQueryQuota
 	wingetDownloadQuota
-	quotaCount
+	firstExtraQuota
 )
 
 // IPRateLimiter IP限流器结构体
 type IPRateLimiter struct {
 	ips              map[string]*rateLimiterEntry
 	mu               *sync.RWMutex
-	burst            [quotaCount]int
+	burst            []int
 	periodSeconds    float64
 	whitelist        []*net.IPNet
 	blacklist        []*net.IPNet
 	whitelistLimiter *rate.Limiter // 全局共享的白名单限流器
 	updateRequests   *updateRequestMatcher
+	extraUpdates     []*updateRequestMatcher
 }
 
 // rateLimiterEntry 限流器条目
 type rateLimiterEntry struct {
-	buckets    [quotaCount]*rate.Limiter
+	buckets    []*rate.Limiter
 	lastAccess time.Time
 }
 
@@ -101,6 +102,20 @@ func newUpdateRequestMatcher(repository, asset string) *updateRequestMatcher {
 		releases: "/https://api.github.com/repos/" + repository + "/releases",
 		asset: regexp.MustCompile(`^/https://github\.com/` + repo +
 			`/releases/download/v(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)/` + assetName + `$`),
+	}
+}
+
+// A release manifest, its signature, redirects and all installer ranges
+// share just this repository's budget. Keep legacy invoice matching strict.
+func newReleaseMatcher(u config.UpdaterConfig) *updateRequestMatcher {
+	names := make([]string, len(u.Assets))
+	for j, name := range u.Assets {
+		names[j] = regexp.QuoteMeta(name)
+	}
+	const version = `v?[0-9]+\.[0-9]+\.[0-9]+(?:-[A-Za-z0-9]+(?:[.-][A-Za-z0-9]+)*)?`
+	return &updateRequestMatcher{
+		releases: "/https://api.github.com/repos/" + u.Repository + "/releases",
+		asset:    regexp.MustCompile(`^/https://github\.com/` + regexp.QuoteMeta(u.Repository) + `/releases/(?:latest/download|download/` + version + `)/(?:` + strings.Join(names, "|") + `)$`),
 	}
 }
 
@@ -170,7 +185,7 @@ func InitGlobalLimiter() *IPRateLimiter {
 	limiter := &IPRateLimiter{
 		ips: make(map[string]*rateLimiterEntry),
 		mu:  &sync.RWMutex{},
-		burst: [quotaCount]int{
+		burst: []int{
 			ordinaryQuota:       cfg.RateLimit.RequestLimit,
 			updateQuota:         cfg.RateLimit.RequestLimit,
 			wingetQueryQuota:    cfg.RateLimit.WingetQueryLimit,
@@ -183,6 +198,10 @@ func InitGlobalLimiter() *IPRateLimiter {
 		updateRequests:   newUpdateRequestMatcher(cfg.RateLimit.UpdateRepository, cfg.RateLimit.UpdateAsset),
 	}
 
+	for _, u := range cfg.RateLimit.Updaters {
+		limiter.extraUpdates = append(limiter.extraUpdates, newReleaseMatcher(u))
+		limiter.burst = append(limiter.burst, cfg.RateLimit.RequestLimit)
+	}
 	go limiter.cleanupRoutine()
 
 	return limiter
@@ -278,7 +297,7 @@ func (i *IPRateLimiter) getLimiter(ip string, kind quotaKind) (*rate.Limiter, bo
 
 	entry := i.ips[normalizedIP]
 	if entry == nil {
-		entry = &rateLimiterEntry{}
+		entry = &rateLimiterEntry{buckets: make([]*rate.Limiter, len(i.burst))}
 		i.ips[normalizedIP] = entry
 	}
 	entry.lastAccess = now
@@ -310,6 +329,11 @@ func (i *IPRateLimiter) requestQuota(c *gin.Context, isInstaller func(*http.Requ
 	r := c.Request
 	if i.updateRequests.matches(r) {
 		return updateQuota
+	}
+	for idx, m := range i.extraUpdates {
+		if m.matches(r) {
+			return firstExtraQuota + quotaKind(idx)
+		}
 	}
 	if isInstaller != nil {
 		if i.burst[wingetQueryQuota] > 0 && isWingetQuery(c) {

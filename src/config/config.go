@@ -39,13 +39,19 @@ type WingetConfig struct {
 	SyncInterval string `toml:"syncInterval"`
 }
 
+type UpdaterConfig struct {
+	Repository string   `toml:"repository"`
+	Assets     []string `toml:"assets"`
+}
+
 type RateLimitConfig struct {
-	RequestLimit        int     `toml:"requestLimit"`
-	PeriodHours         float64 `toml:"periodHours"`
-	WingetQueryLimit    int     `toml:"wingetQueryLimit"`
-	WingetDownloadLimit int     `toml:"wingetDownloadLimit"`
-	UpdateRepository    string  `toml:"updateRepository"`
-	UpdateAsset         string  `toml:"updateAsset"`
+	Updaters            []UpdaterConfig `toml:"updaters"`
+	RequestLimit        int             `toml:"requestLimit"`
+	PeriodHours         float64         `toml:"periodHours"`
+	WingetQueryLimit    int             `toml:"wingetQueryLimit"`
+	WingetDownloadLimit int             `toml:"wingetDownloadLimit"`
+	UpdateRepository    string          `toml:"updateRepository"`
+	UpdateAsset         string          `toml:"updateAsset"`
 }
 
 // AppConfig 应用配置结构体
@@ -303,13 +309,31 @@ func validateRateLimit(cfg *AppConfig) error {
 
 	repository := cfg.RateLimit.UpdateRepository
 	asset := cfg.RateLimit.UpdateAsset
-	if repository == "" && asset == "" {
-		return nil
+	if repository != "" || asset != "" {
+		if err := validateUpdater(repository, asset); err != nil {
+			return err
+		}
 	}
-	if repository == "" || asset == "" {
-		return fmt.Errorf("rateLimit.updateRepository and rateLimit.updateAsset must both be set or both be empty")
+	seen := map[string]bool{strings.ToLower(repository): true}
+	for i, u := range cfg.RateLimit.Updaters {
+		key := strings.ToLower(u.Repository)
+		if seen[key] || len(u.Assets) == 0 {
+			return fmt.Errorf("rateLimit.updaters[%d] needs a unique repository and at least one asset", i)
+		}
+		seen[key] = true
+		for _, name := range u.Assets {
+			if err := validateUpdater(u.Repository, name); err != nil {
+				return fmt.Errorf("rateLimit.updaters[%d]: %w", i, err)
+			}
+		}
 	}
+	return nil
+}
 
+func validateUpdater(repository, asset string) error {
+	if repository == "" || asset == "" {
+		return fmt.Errorf("repository and asset are both required")
+	}
 	parts := strings.Split(repository, "/")
 	if len(parts) != 2 || !githubOwnerPattern.MatchString(parts[0]) || strings.Contains(parts[0], "--") ||
 		!githubRepositoryPattern.MatchString(parts[1]) || parts[1] == "." || parts[1] == ".." {

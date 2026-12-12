@@ -179,3 +179,19 @@ updateAsset = "tool.exe"
 		})
 	}
 }
+
+func TestAdditionalUpdaterValidation(t *testing.T) {
+	for _, rule := range []string{
+		`{repository="ACME/tool", assets=["foo.exe"]}`,
+		`{repository="other/tool", assets=[]}`,
+		`{repository="other/tool", assets=["../bad"]}`,
+		`{repository="other/tool", assets=["a"]},{repository="other/tool", assets=["b"]}`,
+	} {
+		if err := loadConfigForRateLimitTest(t, `[rateLimit]
+updateRepository="acme/tool"
+updateAsset="tool.exe"
+updaters=[`+rule+"]\n"); err == nil {
+			t.Fatalf("invalid updater: %s", rule)
+		}
+	}
+}

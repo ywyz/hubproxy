@@ -47,6 +47,7 @@ On a self-hosted instance, set `publicBase` to your own HTTPS origin, e.g. `http
 | `wingetDownloadLimit` | int | `0` | WinGet installer download quota per IP. Zero uses the general quota. |
 | `updateRepository` | string | `""` | GitHub repository with a dedicated update quota, in `OWNER/REPO` format |
 | `updateAsset` | string | `""` | Installer filename in that repository, such as `Setup.exe` |
+| `updaters` | array | [] | Additional updater repositories, each with its own per-IP budget |
 
 **WinGet** queries and downloads can each have a separate quota. Set either limit to a positive integer to enable it. Each quota refills continuously over `periodHours`. In this example, a batch of update checks and the subsequent installer range requests draw on separate quotas for the same IP.
 
@@ -62,6 +63,12 @@ wingetDownloadLimit = 5000
 - The download quota covers GET and HEAD requests that exactly match installer URLs this instance recently rewrote in WinGet manifests. Each range request counts separately. The instance keeps a bounded cache in memory. After a restart or eviction, requests use the general quota until a fresh manifest request restores the match. Download authorization rules still apply.
 
 **Updater** requests take precedence over the WinGet download quota. Set both `updateRepository` and `updateAsset` to give each IP a separate updater quota with the same capacity and refill rate as the general quota. It covers GET and HEAD requests to the canonical HTTPS URLs for the latest release, the single-entry release list (`?per_page=1`), and the named installer under a `vMAJOR.MINOR.PATCH` tag. Leave both fields empty to disable the updater quota.
+
+Add the following entry under [rateLimit] for each additional app in the array. Each repository gets its own requestLimit per periodHours. Listed assets share that budget across latest/download, versioned releases (including preview tags), GET, HEAD and Range requests. The same release API checks apply. Repository names must be unique across both settings.
+
+```toml
+updaters = [{ repository = "owner/app", assets = ["update.json", "setup.exe"] }]
+```
 
 IPv4 uses full addresses; IPv6 uses `/64` prefixes. Only frontend static routes (`/`, `/images`, `/search`, `/favicon.ico`, `/assets/*`) are exempt; `/ready`, API, and proxy requests all count.
 
